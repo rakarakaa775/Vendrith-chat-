@@ -3,8 +3,9 @@ import { createSupabaseServerClient } from "../../../lib/supabase/server";
 
 export async function GET(request: NextRequest) {
   const code = request.nextUrl.searchParams.get("code");
-  const next = request.nextUrl.searchParams.get("next");
-  const safeNext = next === "/" ? "/" : "/";
+  const requestedNext = request.nextUrl.searchParams.get("next");
+  // Allow only known in-app destinations; never accept an arbitrary redirect URL.
+  const safeNext = requestedNext === "/reset-password" ? "/reset-password" : "/";
   if (code) {
     const supabase = await createSupabaseServerClient();
     if (supabase) {
