@@ -1,7 +1,7 @@
 # Vendrith Chat — Architecture
 
 **Status:** Authenticated direct chat, realtime messages, social graph, profile privacy, and group-management UI are implemented against the isolated Non-Production E2E project. Remaining product phases and all final verification are open.
-**Last reviewed:** 2026-11-03
+**Last reviewed:** 2026-11-04
 
 ## 1. Product boundary
 
@@ -73,7 +73,7 @@ The authenticated conversation view can upload and download private attachments.
 
 All exposed Chat tables have RLS enabled. Direct-message writes and social/group mutations use narrowly scoped RPC entry points; application UI is not an authorization boundary. Database policies and RPCs remain the authoritative permission layer.
 
-**Migration source-of-truth task:** the Non-Production database currently contains social/group migrations beyond the original three Chat migrations tracked in this repository. Those already-applied migration definitions must be reconciled into versioned repository files before the project relies on a clean environment rebuild. Do not reapply already-applied migrations to the existing Non-Production database.
+**Migration source-of-truth status (2026-11-04):** all 37 Chat migration versions recorded in the approved Non-Production project have corresponding versioned SQL files in this repository. This establishes source parity for the Chat migration history; a clean-environment rebuild rehearsal remains deferred to Phase 9. Never reapply these already-recorded migrations to the current Non-Production database.
 
 ## 6. Application routes and behavior
 
@@ -136,7 +136,7 @@ The repository does not own authorization. Remote database RLS and authenticated
 1. Foundation and responsive shell — implemented.
 2. Local and server-backed Chat Engine — repository consolidation implemented; final acceptance deferred.
 3. Authentication and canonical identity — main implementation exists; account/session settings and production identity handoff remain.
-4. Direct-message backend, RLS, and rate limits — implemented in Non-Production; migration-source reconciliation remains.
+4. Backend, Chat-owned schema, RLS, RPCs, rate limits, and private attachment storage — implemented in Non-Production; migration source reconciled. Cross-user denial acceptance and clean rebuild rehearsal deferred to Phase 9.
 5. Message realtime — implemented; broader conversation/social presence events remain.
 6. Social & Community — player search, friend lifecycle, block/unblock, profile privacy, group creation/member/role UI now connected; invitation/join flow, avatar upload, deletion policy, and realtime relationship updates remain.
 7. Media — private attachment upload/download and storage authorization remain planned; notification inbox/preferences/event triggers are implemented.

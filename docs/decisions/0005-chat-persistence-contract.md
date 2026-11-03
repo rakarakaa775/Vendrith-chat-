@@ -1,8 +1,8 @@
-# Chat Persistence Contract — Draft for Review
+# Chat Persistence Contract — Implemented
 
-**Status:** Approved basis for non-production implementation; database schema and migration remain subject to separate review
+**Status:** Implemented in the approved Non-Production project; migration history and repository source reconciled. Final authorization acceptance is deferred to Phase 9.
 **Date:** 2026-11-01
-**Scope:** Replace or wrap the browser-local Chat Engine adapter with a server-backed direct-message adapter in a future, explicitly approved non-production phase.
+**Scope:** Record the approved server-backed persistence contract and its implementation in the isolated Non-Production project. The original proposal and decision history are retained below.
 
 ## 1. Purpose and boundary
 
@@ -31,9 +31,9 @@ The adapter must remain clearly labelled local preview and must never silently m
 - Email, username, display name, and editable user metadata are not authorization identifiers.
 - A conversation ID supplied by a client is only a resource locator; membership must be checked on every operation.
 
-## 4. Proposed send operation
+## 4. Send operation contract (implemented)
 
-A future authenticated server operation accepts only:
+The authenticated server operation accepts only:
 
 ```ts
 type SendMessageRequest = {
@@ -85,9 +85,9 @@ The schema proposal in `docs/ARCHITECTURE.md` remains provisional. Before any mi
 - Any privileged function or server-only write path receives a separate security review.
 - Cross-user, non-member, removed-member, anonymous, and impersonation-denial tests are release blockers.
 
-## 8. Adapter interface direction
+## 8. Adapter interface
 
-Keep UI/domain code independent of storage implementation. A future adapter should expose operations equivalent to:
+UI/domain code remains independent of storage implementation. The repository contract exposes operations equivalent to:
 
 ```ts
 interface ChatMessageStore {
@@ -155,6 +155,13 @@ The application now has an authenticated Community route for player discovery, f
 
 A narrowly scoped `chat_get_my_profile` RPC was added on 2026-11-03 so the authenticated user can load only their own profile without granting direct table SELECT privileges. Its migration is tracked as `supabase/migrations/20261103065811_chat_get_my_profile_rpc_v1.sql`.
 
-**Important repository reconciliation item:** several social/group migrations are present in the Non-Production migration history but their SQL files are not yet tracked in this repository. Reconstruct and commit those exact schema changes before relying on repository migrations to provision a clean environment. Do not reapply those existing migrations to the current Non-Production database.
+**Historical reconciliation item — resolved 2026-11-04:** the previously missing social/group migration definitions have been reconstructed and committed. All 37 Chat migration history entries now have matching tracked SQL files. A clean-environment rebuild rehearsal remains deferred to Phase 9; do not reapply existing migrations to the current Non-Production database.
 
 Final tests and QA remain intentionally deferred under the implementation-first execution policy. No production project was modified.
+
+
+## Phase 4 reconciliation addendum — 2026-11-04
+
+The current Non-Production schema and repository migration sources were reconciled. All 37 Chat migration history entries match tracked SQL files. The deployed schema has 16 Chat tables with RLS enabled on all 16, 78 constraints, and 39 indexes. The project-level catalog review found no anonymous direct Chat table grants and no anonymous/PUBLIC Chat function execution grants. See the Phase 4 backend/database audit in ../audits/PHASE-4-BACKEND-DATABASE-2026-11-04.md.
+
+This is an implementation/source-reconciliation record, not a claim that cross-user denial, clean rebuild, or end-to-end acceptance tests have passed. Those remain deferred to Phase 9. Production remains out of scope.

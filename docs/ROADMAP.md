@@ -68,7 +68,7 @@
 - [ ] Final auth/session security and multi-account acceptance is deferred to Phase 9.
 
 ## Phase 4 — Backend & Database
-**Status:** Direct-message, social, group, notification, unread/read, and reaction schema/RPCs implemented in Non-Production; migration-source reconciliation and attachment storage remain open.
+**Status:** Backend/database implementation and migration-source reconciliation are complete in Non-Production. Cross-user authorization acceptance and clean-environment rebuild rehearsal remain deferred to Phase 9.
 - [x] Chat-owned direct conversation, member, and message schema.
 - [x] RLS and least-privilege grants for direct-message reads and RPC writes.
 - [x] Server-derived sender identity, bounded message body, and idempotency key.
@@ -79,7 +79,11 @@
 - [x] Block relationship schema and block/unblock RPCs.
 - [x] Group conversation, membership, role, reporting, and moderation schema/RPCs; invitation/join-link flow remains open.
 - [x] Notification preference and in-app notification persistence.
-- [x] Private attachment metadata and storage authorization design implemented in Non-Production.
+- [x] Private attachment metadata, private Storage bucket, membership-scoped object reads, pending-upload authorization, quotas, and attachment RPC hardening implemented in Non-Production.
+- [x] Reconcile all 37 Chat migration versions/names in the Non-Production migration history with 37 tracked SQL migration files in this repository.
+- [x] Audit the deployed Chat schema: 16/16 Chat tables have RLS enabled; 78 constraints and 39 indexes are present; anonymous direct table grants and anonymous/PUBLIC Chat RPC execution grants are absent.
+- [ ] Rehearse a clean-environment schema reconstruction without resetting or modifying the current Non-Production project.
+- [ ] Cross-user, non-member, anonymous, and removed-member denial tests remain deferred to Phase 9.
 
 ## Phase 5 — Realtime
 **Status:** Message realtime implementation exists; social presence and event coverage remain.
@@ -239,3 +243,14 @@ Only after Phases 1–8 implementation work is complete:
 - [x] Deployed `delete-chat-account` Edge Function (JWT verification enabled) and added the account settings confirmation flow.
 - [x] Deletion blocks if the user owns a group or any known World of Vendrith/editor/runtime user or owner rows, preventing cross-app data loss.
 - [ ] Disposable-account end-to-end verification and formal legal-hold/export workflows remain outstanding. No user account has been deleted.
+
+
+### Phase 4 implementation closeout — 2026-11-04
+
+- [x] Reconciled the complete Chat migration source: 37 tracked SQL migrations match the 37 Chat migration-history entries recorded in the approved Non-Production project.
+- [x] Confirmed the deployed Chat-owned schema contains 16 tables and RLS is enabled on every one. Eleven explicit SELECT policies define member/participant/self-scoped reads; tables without a policy remain deny-by-default and are accessed through the intended RPC/server paths.
+- [x] Catalog review recorded 78 Chat constraints and 39 indexes, including direct-conversation uniqueness, membership keys, message idempotency, and stable history pagination indexes.
+- [x] Confirmed no anonymous direct table grants and no anonymous or PUBLIC execute ACLs on Chat functions. Public RPC entry points are invoker functions; privileged helpers are in the non-exposed chat_private schema. The narrowly scoped session inventory function is the reviewed public-schema SECURITY DEFINER exception, uses an empty search_path, and filters rows by auth.uid().
+- [x] Confirmed vendrith-chat-attachments is private, has a 10 MiB object limit and explicit MIME allow-list; Storage SELECT requires ready metadata and current conversation membership, while upload requires a recent pending metadata row owned by the uploader.
+- [x] Recorded the implementation audit in audits/PHASE-4-BACKEND-DATABASE-2026-11-04.md.
+- [ ] Clean-environment rebuild rehearsal and authorization-denial acceptance remain deferred to Phase 9. No tests, E2E, manual QA, or feature acceptance checks were run in this phase.
