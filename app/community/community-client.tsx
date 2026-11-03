@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { createSupabaseBrowserClient } from "../../lib/supabase/browser";
+import { subscribeToRealtimeRecovery } from "../../lib/realtime-lifecycle.mjs";
 
 type Profile = {
   user_id: string;
@@ -120,9 +121,28 @@ export default function CommunityClient({ userId }: { userId: string }) {
     void supabase.rpc("chat_presence_heartbeat");
     const heartbeat = window.setInterval(() => {
       void supabase.rpc("chat_presence_heartbeat");
+      void supabase.rpc("chat_list_friend_presence").then((result: { data: unknown; error: Error | null }) => {
+        if (!result.error) setPresence((result.data ?? []) as Presence[]);
+      });
     }, 45000);
-    return () => window.clearInterval(heartbeat);
-  }, [refresh, supabase]);
+    const channel = supabase.channel(`vendrith-community:${userId}`)
+      .on("postgres_changes", {
+        event: "INSERT", schema: "public", table: "chat_notifications", filter: `user_id=eq.${userId}`
+      }, () => { void refresh().catch((cause) => setError(cause instanceof Error ? cause.message : "Could not sync community changes.")); })
+      .subscribe((channelStatus: string) => {
+        if (channelStatus === "SUBSCRIBED") void refresh().catch((cause) => setError(cause instanceof Error ? cause.message : "Could not sync community changes."));
+        if (channelStatus === "CHANNEL_ERROR" || channelStatus === "TIMED_OUT" || channelStatus === "CLOSED") setNotice("Community live updates paused. Reconnecting…");
+      });
+    const detachRecovery = subscribeToRealtimeRecovery(() => {
+      void refresh().catch((cause) => setError(cause instanceof Error ? cause.message : "Could not refresh community data."));
+      void supabase.rpc("chat_presence_heartbeat");
+    });
+    return () => {
+      window.clearInterval(heartbeat);
+      detachRecovery();
+      void supabase.removeChannel(channel);
+    };
+  }, [refresh, supabase, userId]);
 
   async function perform(key: string, action: () => Promise<void>, success: string) {
     if (busy) return;

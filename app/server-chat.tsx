@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { createSupabaseBrowserClient } from "../lib/supabase/browser";
 import { mergeRealtimeMessage } from "../lib/realtime-messages.mjs";
 import { createSupabaseChatRepository } from "../lib/chat-repository.mjs";
+import { subscribeToRealtimeRecovery } from "../lib/realtime-lifecycle.mjs";
 
 type Message = {
   id: string;
@@ -118,6 +119,8 @@ export default function ServerChat({ userId, email }: { userId: string; email?: 
   }, [loadConversations]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+
+  useEffect(() => subscribeToRealtimeRecovery(() => { void refresh(); }), [refresh]);
 
   useEffect(() => {
     if (deepLinkApplied) return;
@@ -276,8 +279,19 @@ export default function ServerChat({ userId, email }: { userId: string; email?: 
         }
         setStatus("Live conversation updates connected.");
       },
+      onChange: (conversationId) => {
+        void repository.loadRecentMessages(conversationId, 50).then((rows) => {
+          const messages = ((rows ?? []) as Message[]).reverse();
+          setConversations((current) => current.map((conversation) => conversation.id === conversationId
+            ? { ...conversation, messages, hasMore: messages.length === 50 }
+            : conversation));
+        }).catch((cause) => setError(cause instanceof Error ? cause.message : "Could not reconcile changed messages."));
+      },
       onStatus: (_id, channelStatus, channelError) => {
-        if (channelStatus === "CHANNEL_ERROR" || channelStatus === "TIMED_OUT" || channelStatus === "CLOSED") {
+        if (channelStatus === "SUBSCRIBED") {
+          setStatus("Live updates connected; reconciling persisted history…");
+          void loadConversations().catch((cause) => setError(cause instanceof Error ? cause.message : "Could not resync conversations."));
+        } else if (channelStatus === "CHANNEL_ERROR" || channelStatus === "TIMED_OUT" || channelStatus === "CLOSED") {
           setStatus("Live updates disconnected. Reconnecting…");
           if (channelError) setError(channelError.message);
         }

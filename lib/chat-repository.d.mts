@@ -12,7 +12,7 @@ export type ChatRepository = {
   loadRecentMessages(id: string, limit?: number): Promise<any[]>;
   loadUnreadCounts(): Promise<any[]>;
   loadOlderMessages(conversationId: string, cursor: MessageCursor | Record<string, string> | null, limit?: number): Promise<unknown>;
-  subscribeToMessages(ids: string[], handlers?: { onInsert?: (id: string, message: unknown) => void; onStatus?: (id: string, status: string, error?: Error) => void }): () => void;
+  subscribeToMessages(ids: string[], handlers?: { onInsert?: (id: string, message: unknown) => void; onChange?: (id: string, payload: unknown) => void; onStatus?: (id: string, status: string, error?: Error) => void }): () => void;
   createDirectConversation(otherUserId: string): Promise<string>;
   markConversationRead(id: string): Promise<unknown>;
   setConversationArchived(id: string, archived: boolean): Promise<unknown>;

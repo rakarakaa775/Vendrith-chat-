@@ -24,7 +24,7 @@ World of Vendrith remains the owner of player identity and game-domain data, inc
 - Supabase Auth as canonical identity authority
 - Supabase Postgres for Chat-owned persistence
 - Supabase SSR for cookie-based web sessions
-- Supabase Realtime for persisted message events
+- Supabase Realtime for persisted message and recipient-scoped notification events
 - Minimal custom CSS; avoid unnecessary UI framework dependencies
 
 The application has a local preview mode when backend configuration is absent and an authenticated server-backed mode when configured for the isolated Non-Production E2E project.
@@ -73,12 +73,12 @@ The authenticated conversation view can upload and download private attachments.
 
 All exposed Chat tables have RLS enabled. Direct-message writes and social/group mutations use narrowly scoped RPC entry points; application UI is not an authorization boundary. Database policies and RPCs remain the authoritative permission layer.
 
-**Migration source-of-truth status (2026-11-04):** all 37 Chat migration versions recorded in the approved Non-Production project have corresponding versioned SQL files in this repository. This establishes source parity for the Chat migration history; a clean-environment rebuild rehearsal remains deferred to Phase 9. Never reapply these already-recorded migrations to the current Non-Production database.
+**Migration source-of-truth status (2026-11-04):** the 37 Chat migration versions recorded during the Phase 4 audit had corresponding versioned SQL files in this repository; Phase 5 adds the next Chat-owned migration source. This establishes source parity for the Chat migration history; a clean-environment rebuild rehearsal remains deferred to Phase 9. Never reapply these already-recorded migrations to the current Non-Production database.
 
 ## 6. Application routes and behavior
 
 - `/`: authenticated server-backed chat, direct/group history with cursor pagination, unread/read state, per-member archive, replies, reactions, 15-minute author edit/soft-delete, private attachment upload/download, message composer, and realtime conversation previews.
-- `/notifications`: private notification inbox, read/unread controls, per-category preferences, realtime inserts, and deep links.
+- `/notifications`: private notification inbox, read/unread controls, per-category preferences, realtime inserts, reconnect recovery, and deep links.
 - `/settings/account`: password update, current-session expiry display, and sign-out-other-sessions.
 - `/login`: email/password authentication.
 - `/auth/callback`: PKCE callback.
@@ -96,7 +96,7 @@ Supabase Auth owns authentication and session lifecycle. The verified Auth UUID 
 
 Local preview and authenticated remote chat share a domain repository contract in `lib/chat-repository.mjs`. The local adapter delegates to the versioned browser store and remains explicitly local. The authenticated Supabase adapter owns transport/persistence access for conversation discovery, conversation/member/profile reads, recent and cursor-paginated history, unread counts, direct-conversation creation, message send/reply/edit/soft-delete, read receipts, per-member archive/restore, reactions, pinned messages, and realtime message subscriptions.
 
-The repository does not own authorization. Remote database RLS and authenticated RPCs remain authoritative; client-supplied IDs are resource locators only. Realtime is treated as an optimization: subscription status and cleanup are managed by the adapter, while persisted history remains the source of truth. The repository contract does not imply that local preview data is shared or server-persisted.
+The repository does not own authorization. Remote database RLS and authenticated RPCs remain authoritative; client-supplied IDs are resource locators only. Realtime is treated as an optimization: subscription status and cleanup are managed by the adapter, while persisted history remains the source of truth. The shared browser recovery lifecycle refreshes authoritative state after network/visibility resume. The repository contract does not imply that local preview data is shared or server-persisted.
 
 ## 7. Messaging and realtime
 
@@ -105,7 +105,8 @@ The repository does not own authorization. Remote database RLS and authenticated
 - Each logical send uses one client idempotency UUID, reused on retry.
 - A successful database commit is the point at which the message is considered persisted.
 - Message history is bounded and ordered deterministically by timestamp and ID.
-- Realtime is an optimization, not the source of truth. Conversation inserts update previews and unread badges; notification inserts refresh the private inbox. Persisted history remains authoritative.
+- Realtime is an optimization, not the source of truth. Message inserts update previews/unread badges; message updates reconcile edited and soft-deleted rows; recipient-scoped notification inserts refresh inbox and community state. Persisted history remains authoritative.
+- Social event triggers write only to the affected user's private notification row for friend-request responses/removals and group member/role changes. The notification table remains RLS-filtered and is the only social event stream published to Realtime.
 - Realtime message delivery must remain subject to the same member-scoped SELECT authorization.
 - Group conversations use the same persisted message stream, with group-specific member roles, owner-controlled closure, and read-only history after closure. Direct conversations can be archived per member and restored when reopened.
 
@@ -116,7 +117,7 @@ The repository does not own authorization. Remote database RLS and authenticated
 - Friendships are stored as canonical UUID pairs.
 - Blocks are directional and must prevent discovery, friend requests, and new direct-message initiation as enforced by server logic.
 - Presence is approximate and expires; it is not authoritative game state.
-- Presence visibility is controlled by profile privacy fields and friend-scoped RPC results.
+- Presence visibility is controlled by profile privacy fields and friend-scoped RPC results. Heartbeat presence expires after 90 seconds and the community refreshes it every 45 seconds; status is approximate. No global Realtime Presence channel is enabled, avoiding a broader channel authorization surface.
 - Group roles are owner, admin, moderator, and member. Privileged operations must be enforced in database RPCs, not merely hidden in UI.
 - Reports do not reveal reporter identity to group moderators; moderation decisions are recorded in an append-only event table.
 
@@ -127,7 +128,7 @@ The repository does not own authorization. Remote database RLS and authenticated
 - Public RPC wrappers use constrained grants; anonymous execution is revoked.
 - Rate limits are keyed by verified Auth UUID.
 - Do not show a failed/pending message as delivered.
-- Realtime events may be missed; persisted history must recover state.
+- Realtime events may be missed; persisted history must recover state on subscription, network resume, and tab visibility resume. Supabase channel rejoin is followed by an authoritative refresh.
 - Profile fields are presentation data only and must never authorize operations.
 - Group ownership and moderator capabilities must be validated on every mutation.
 
@@ -137,7 +138,7 @@ The repository does not own authorization. Remote database RLS and authenticated
 2. Local and server-backed Chat Engine — repository consolidation implemented; final acceptance deferred.
 3. Authentication and canonical identity — main implementation exists; account/session settings and production identity handoff remain.
 4. Backend, Chat-owned schema, RLS, RPCs, rate limits, and private attachment storage — implemented in Non-Production; migration source reconciled. Cross-user denial acceptance and clean rebuild rehearsal deferred to Phase 9.
-5. Message realtime — implemented; broader conversation/social presence events remain.
+5. Realtime — message INSERT/UPDATE reconciliation, recipient-scoped social/group event notifications, browser-resume recovery, and friend-scoped expiring heartbeat presence implemented; multi-account acceptance deferred to Phase 9.
 6. Social & Community — player search, friend lifecycle, block/unblock, profile privacy, group creation/member/role UI now connected; invitation/join flow, avatar upload, deletion policy, and realtime relationship updates remain.
 7. Media — private attachment upload/download and storage authorization remain planned; notification inbox/preferences/event triggers are implemented.
 8. Security operations and production preparation — planned; production integration requires separate approval.
@@ -153,3 +154,13 @@ The current project execution pass prioritizes implementing all roadmap features
 - Game-world mutation APIs.
 - Voice/video calls, public global channels, AI chat, or push delivery without separate approval.
 - Production database/Auth changes without separate explicit approval.
+
+
+### Phase 5 realtime synchronization — 2026-11-04
+
+- The Non-Production migration `20261103183150_phase5_realtime_social_events` adds private notification events for friend-request accepted/declined, friendship removal, group member removal, and group role changes. It does not publish social tables or weaken their RLS policies.
+- Chat message subscriptions consume INSERT and UPDATE events. UPDATEs trigger a bounded authoritative reload so edit and soft-delete changes reach other open clients.
+- Community and notification inbox subscribe only to `chat_notifications` filtered by the authenticated user's own `user_id`; RLS remains the authorization boundary.
+- A shared browser recovery helper reconciles persisted state after `online` and visible-tab resume. Supabase channel status callbacks report failures and reconcile after a successful rejoin.
+- Presence continues to use the existing friend-scoped RPC and 45-second heartbeat with 90-second stale expiry. It is intentionally approximate and is not a global Realtime Presence channel.
+- No unit, E2E, browser, or manual feature QA was run. All acceptance remains deferred to Phase 9.

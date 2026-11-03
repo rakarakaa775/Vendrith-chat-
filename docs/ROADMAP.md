@@ -86,15 +86,16 @@
 - [ ] Cross-user, non-member, anonymous, and removed-member denial tests remain deferred to Phase 9.
 
 ## Phase 5 — Realtime
-**Status:** Message realtime implementation exists; social presence and event coverage remain.
-- [x] Realtime publication for persisted chat messages in Non-Production.
-- [x] Subscribe to all visible conversations and reconcile incoming messages.
-- [x] Refresh persisted history after subscription and clean up subscriptions on navigation.
-- [x] Realtime latest-message previews and unread badge updates across all visible conversations; newly created conversations still refresh through the standard list reload.
-- [ ] Realtime events for friend requests and relationship changes.
-- [ ] Presence channels with expiry, privacy settings, and approximate status semantics.
-- [ ] Realtime group membership and role-change events.
-- [ ] Shared reconnect/backoff lifecycle and app-wide connection status.
+**Status:** Core realtime synchronization implementation is complete in Non-Production; acceptance and multi-account reconnect behavior remain deferred to Phase 9.
+- [x] Realtime publication for persisted chat messages and private user-scoped notifications.
+- [x] Subscribe to all visible conversations; reconcile inserts, edits, and soft-deletes from persisted history.
+- [x] Refresh persisted history after channel subscription and browser resume; clean up subscriptions idempotently.
+- [x] Realtime latest-message previews and unread badge updates across all visible conversations.
+- [x] Friend request created/accepted/declined and friendship removal events delivered through recipient-scoped notification rows.
+- [x] Group member addition/removal and role-change events delivered through recipient-scoped notification rows.
+- [x] Friend-only presence privacy retained through authenticated RPC; heartbeat expires after 90 seconds and the community refreshes status every 45 seconds. This is approximate heartbeat presence, not a global Realtime Presence channel.
+- [x] Shared browser online/visibility recovery helper; Supabase channel lifecycle reports connection errors and automatically rejoins, followed by persisted-state reconciliation.
+- [ ] Phase 9: multi-account event delivery, missed-event recovery, privacy, and disconnect/reconnect acceptance.
 
 ## Phase 6 — Social & Community
 **Status:** Core social graph, profile privacy, groups, moderation, ownership transfer, group closure, and audit UI are implemented; invitation flow, avatars, and deletion policy remain.
@@ -254,3 +255,12 @@ Only after Phases 1–8 implementation work is complete:
 - [x] Confirmed vendrith-chat-attachments is private, has a 10 MiB object limit and explicit MIME allow-list; Storage SELECT requires ready metadata and current conversation membership, while upload requires a recent pending metadata row owned by the uploader.
 - [x] Recorded the implementation audit in audits/PHASE-4-BACKEND-DATABASE-2026-11-04.md.
 - [ ] Clean-environment rebuild rehearsal and authorization-denial acceptance remain deferred to Phase 9. No tests, E2E, manual QA, or feature acceptance checks were run in this phase.
+
+
+### Phase 5 implementation update — 2026-11-04
+- [x] Added recipient-scoped notification triggers for friend request responses, friendship removal, group role changes, and group member removal in Non-Production migration `20261103183150_phase5_realtime_social_events`.
+- [x] Community subscribes to the authenticated user's notification stream and refreshes friend/request/group state on incoming events.
+- [x] Message subscriptions now reconcile UPDATE events (edit/soft-delete) as well as INSERT events; persisted messages remain authoritative.
+- [x] Added shared browser online/visibility recovery lifecycle for chat, community, and notification inbox; presence heartbeat is refreshed after resume and every 45 seconds.
+- [ ] Realtime Presence channels are intentionally not enabled: the current friend-scoped RPC/heartbeat design preserves the existing privacy boundary without opening channel-level presence authorization. Presence freshness remains approximate (90-second expiry).
+- [ ] No feature tests, E2E, browser, or manual QA were run; final acceptance remains Phase 9.

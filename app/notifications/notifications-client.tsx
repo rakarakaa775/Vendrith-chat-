@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createSupabaseBrowserClient } from "../../lib/supabase/browser";
+import { subscribeToRealtimeRecovery } from "../../lib/realtime-lifecycle.mjs";
 
 type Notification = {
   id: string; category: "messages" | "friends" | "groups" | "moderation";
@@ -38,8 +39,15 @@ export default function NotificationsClient({ userId }: { userId: string }) {
       .on("postgres_changes", {
         event: "INSERT", schema: "public", table: "chat_notifications", filter: `user_id=eq.${userId}`
       }, () => { void refresh(); })
-      .subscribe();
-    return () => { void supabase.removeChannel(channel); };
+      .subscribe((channelStatus: string) => {
+        if (channelStatus === "SUBSCRIBED") void refresh();
+        if (channelStatus === "CHANNEL_ERROR" || channelStatus === "TIMED_OUT" || channelStatus === "CLOSED") setNotice("Live notification updates paused. Reconnecting…");
+      });
+    const detachRecovery = subscribeToRealtimeRecovery(() => { void refresh(); });
+    return () => {
+      detachRecovery();
+      void supabase.removeChannel(channel);
+    };
   }, [refresh, supabase, userId]);
 
   async function markRead(id?: string) {
