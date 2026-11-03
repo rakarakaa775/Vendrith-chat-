@@ -15,7 +15,7 @@ type Message = {
   edited_at?: string | null;
   is_deleted?: boolean;
 };
-type ConversationMember = { user_id: string; role: string; username: string; display_name: string };
+type ConversationMember = { user_id: string; role: string; username: string | null; display_name: string };
 type Conversation = {
   id: string;
   kind: "direct" | "group";
@@ -74,7 +74,7 @@ export default function ServerChat({ userId, email }: { userId: string; email?: 
       p_conversation_ids: ids
     });
     if (profileError) throw profileError;
-    const profiles = new Map(((profileRows ?? []) as { conversation_id: string; user_id: string; username: string; display_name: string }[])
+    const profiles = new Map(((profileRows ?? []) as { conversation_id: string; user_id: string; username: string | null; display_name: string }[])
       .map((profile) => [`${profile.conversation_id}:${profile.user_id}`, profile]));
 
     const [rows, unreadResult] = await Promise.all([Promise.all(ids.map(async (id) => {

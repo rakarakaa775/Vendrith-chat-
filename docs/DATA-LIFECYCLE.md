@@ -53,7 +53,7 @@ Include, where applicable:
 
 The export must not contain service-role credentials, access tokens, password hashes, private keys, other users' Auth records, or private attachment URLs that bypass authorization. Deliver as a short-lived, one-time download; delete the generated archive after 24 hours. Record only export job metadata, not the archive contents, in operational logs.
 
-## 4. Account deletion design — implementation blocked pending product decisions
+## 4. Account deletion design — shared-message policy approved
 
 A safe deletion workflow must be a server-side job using Supabase Admin credentials stored only in server secrets. The browser must not receive the service-role/secret key.
 
@@ -67,9 +67,11 @@ Required sequence:
 6. Delete the Auth user through the Supabase Admin API only after owned Storage objects have been removed. Verify the Auth user is gone and no account-only rows or Storage objects remain.
 7. Notify the requester, retain a minimal deletion receipt without message content, and retry failed cleanup steps safely.
 
-**Product decision required before implementing step 5:** choose whether messages authored by a deleted account are (A) retained in shared conversations with a generic “Deleted account” author label, or (B) removed from all conversations. Option A preserves other participants' conversation history but needs a deliberate pseudonymous-author design; option B has greater impact on other users and may affect replies/moderation evidence. Do not choose silently in code.
+**Approved product decision (2026-11-03): Option A.** Messages authored by a deleted account remain in shared conversations and display the generic author label **“Deleted account”**. The original username, display name, avatar, email, and other public profile fields must no longer be returned by conversation-profile RPCs. Keep the stable sender UUID only as an internal tombstone key so message ownership, reply references, reactions, moderation evidence, and conversation history remain coherent. Do not expose that UUID in the UI or public directory.
 
-Also decide how to handle group ownership transfer, open moderation reports, and legal holds. Until these decisions are approved, account deletion is a documented gap and must be handled manually by an authorized operator in Non-Production only.
+Implementation must preserve message bodies and timestamps for shared history while removing account-only social edges, presence, notifications, preferences, and owned attachment objects. A tombstoned profile must be excluded from search, friend lists, requests, and online presence. The deletion job must be idempotent and retryable.
+
+Still unresolved before full deletion-job activation: group ownership transfer (transfer to an eligible existing admin/member or block deletion until transferred), open moderation reports/legal holds (retain only minimum required pseudonymous evidence), and the final retention/purge timing. Until those workflows exist, the product must not advertise account deletion as fully available; any operator-assisted deletion remains restricted to Non-Production.
 
 ## 5. Deletion safety rules
 

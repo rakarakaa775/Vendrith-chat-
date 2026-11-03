@@ -202,12 +202,18 @@ Only after Phases 1–8 implementation work is complete:
 - [x] Restored the nine previously applied social/group migrations to `supabase/migrations/` using the exact versions recorded by the Non-Production database.
 - [x] Hardened attachment RPCs: privileged implementation now lives in `chat_private`; public RPCs are `SECURITY INVOKER`; anonymous Auth identities are rejected; execute grants remain authenticated-only.
 - [x] Data lifecycle, personal-data export design, account-deletion safety design, and backup/restore runbook documented.
-- [ ] Remaining: implement and verify export/account-deletion workflows after shared-message retention policy is approved; configure automated encrypted off-site backups; observability/incident response; leaked-password protection setting; deployment/environment separation; and production integration plan.
+- [ ] Remaining: implement and verify export/account-deletion workflows using the approved “Deleted account” shared-message policy; configure automated encrypted off-site backups; observability/incident response; leaked-password protection setting; deployment/environment separation; and production integration plan.
 - Verification was limited to migration-history, function-security/grant, RLS/policy metadata, and repository checks. No feature tests or QA were run.
 
 
 ### Data lifecycle and recovery update — 2026-11-03
 - [x] Added `docs/DATA-LIFECYCLE.md` with Chat data inventory, proposed retention schedule, export scope, and a staged account-deletion design.
 - [x] Added `docs/operations/BACKUP-RESTORE-RUNBOOK.md` for the Free-plan Non-Production project's manual database and separate Storage backup/restore process.
-- [ ] Account deletion remains blocked on the product decision for shared messages: retain under a generic deleted-account label, or remove them from all conversations.
+- [x] Product decision approved: retain authored messages in shared conversations and render the author as “Deleted account”; keep only an internal tombstone identity and remove public profile exposure.
+- [ ] Implement the idempotent deletion workflow, including group ownership transfer, moderation/legal-hold handling, Storage API cleanup, Auth user deletion, and export workflow.
 - [ ] No automatic retention job, account deletion job, or backup schedule was enabled; no data was deleted or restored.
+
+
+### Account-deletion policy decision — 2026-11-03
+- [x] Approved Option A: preserve messages in other members’ conversation history and replace the author presentation with “Deleted account”.
+- [ ] Implement the tombstone/profile contract and server-side deletion orchestration. This approval is a product-policy decision only; no account has been deleted and no deletion endpoint is enabled.
