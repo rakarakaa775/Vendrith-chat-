@@ -101,7 +101,7 @@
 - [x] Community moderation report submission, report review, dismiss/member-removal controls, and role-restricted audit-history presentation.
 
 ## Phase 7 — Media & Advanced Features
-**Status:** Notifications, reactions, replies, message edit/delete, and inbox are implemented; private media/storage, pinned messages, accessibility, and localization remain.
+**Status:** Notifications, reactions, replies, message edit/delete, inbox, private media/storage, and pinned messages have implementation code; accessibility and localization remain. Final verification is deferred.
 - [x] Private image/file upload and download in the authenticated conversation view.
 - [x] MIME allow-list, 10 MB per-file limit, generated storage paths, 100 MB account quota, and 25 MB daily upload quota enforced before upload.
 - [x] Private Storage reads restricted by RLS to members of the owning conversation; uploads require a short-lived pending metadata authorization.
@@ -187,3 +187,11 @@ Only after Phases 1–8 implementation work is complete:
 - [x] Added `/settings/account` with password update, current session expiry display, and sign-out-other-sessions action.
 
 - [x] Restored the original 30/minute and 500/hour message-send rate limits after adding group-close enforcement; idempotent retries return the original message without consuming another send quota.
+
+
+### Implementation update — 2026-11-03 (Pinned Messages)
+- [x] Added chat_message_pins with conversation-scoped uniqueness, member-only read policy, and cascade cleanup when a message or conversation is deleted.
+- [x] Added authenticated pin/unpin RPCs with membership checks, deleted-message rejection, closed-conversation write protection, and a 10-pin-per-conversation cap.
+- [x] Added the shared pinned-message panel and per-message Pin/Unpin controls to the authenticated conversation UI.
+- [ ] Apply the migration to the approved Non-Production E2E database and verify cross-member visibility and non-member denial during the deferred verification phase.
+- [ ] No tests, QA, or manual acceptance checks were run as requested; this is implementation progress, not a verification claim.

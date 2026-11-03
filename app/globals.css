@@ -152,3 +152,10 @@
 .account-password-form input { width: 100%; padding: .75rem; border: 1px solid var(--border, #30303a); border-radius: .65rem; background: transparent; color: inherit; }
 
 .backend-attachments{display:grid;gap:7px;margin:10px 0}.backend-attachments button{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 12px;border:1px solid #344b3d;border-radius:8px;background:#17271f;color:#d9ebd6;text-align:left;font-size:11px}.backend-attachments button small{color:#91a69a;white-space:nowrap}.backend-composer input[type=file]{height:auto;padding:8px;font-size:10px}
+
+.pinned-messages{display:grid;gap:.55rem;margin:.75rem 0;padding:.8rem;border:1px solid #8caa72;border-radius:10px;background:#17291f}
+.pinned-messages-heading{display:flex;justify-content:space-between;align-items:center;font-size:.78rem}
+.pinned-messages-heading span,.pinned-message-item small{font-size:.68rem;color:#a9bcae}
+.pinned-message-item{display:flex;justify-content:space-between;align-items:center;gap:.75rem;padding:.55rem .65rem;border-radius:8px;background:#20382d}
+.pinned-message-item p{margin:0 0 .2rem;font-size:.78rem;overflow-wrap:anywhere}
+.pinned-message-item button{flex:0 0 auto;border:1px solid #78956d;border-radius:7px;padding:.3rem .55rem;background:transparent;color:#e4eee6;font-size:.72rem}

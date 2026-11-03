@@ -32,6 +32,14 @@ type Conversation = {
 type PendingMessage = { conversationId: string; clientMessageId: string; body: string; replyToMessageId?: string | null };
 type Reaction = { id: string; message_id: string; user_id: string; emoji: string };
 type Attachment = { id: string; conversation_id: string; uploader_id: string; object_path: string; original_name: string; mime_type: string; byte_size: number; created_at: string };
+type PinnedMessage = {
+  id: string;
+  conversation_id: string;
+  message_id: string;
+  pinned_by: string;
+  pinned_at: string;
+  message: { id: string; body: string; sender_id: string; created_at: string; is_deleted: boolean } | null;
+};
 
 export default function ServerChat({ userId, email }: { userId: string; email?: string }) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -49,6 +57,7 @@ export default function ServerChat({ userId, email }: { userId: string; email?: 
   const [failedRequest, setFailedRequest] = useState<PendingMessage | null>(null);
   const [reactions, setReactions] = useState<Reaction[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [pinnedMessages, setPinnedMessages] = useState<PinnedMessage[]>([]);
 
   const loadConversations = useCallback(async () => {
     const supabase = createSupabaseBrowserClient();
@@ -158,6 +167,23 @@ export default function ServerChat({ userId, email }: { userId: string; email?: 
   }, [activeId]);
 
   useEffect(() => {
+    if (!activeId) { setPinnedMessages([]); return; }
+    let cancelled = false;
+    async function loadPinnedMessages() {
+      const { data, error: pinError } = await createSupabaseBrowserClient()
+        .from("chat_message_pins")
+        .select("id,conversation_id,message_id,pinned_by,pinned_at,message:chat_messages!chat_message_pins_message_id_fkey(id,body,sender_id,created_at,is_deleted)")
+        .eq("conversation_id", activeId)
+        .order("pinned_at", { ascending: false });
+      if (cancelled) return;
+      if (pinError) setError(pinError.message);
+      else setPinnedMessages((data ?? []) as unknown as PinnedMessage[]);
+    }
+    void loadPinnedMessages();
+    return () => { cancelled = true; };
+  }, [activeId]);
+
+  useEffect(() => {
     if (!activeId) { setAttachments([]); return; }
     let cancelled = false;
     async function loadAttachments() {
@@ -224,6 +250,32 @@ export default function ServerChat({ userId, email }: { userId: string; email?: 
       URL.revokeObjectURL(url);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not download this attachment.");
+    }
+  }
+
+  async function togglePinnedMessage(messageId: string) {
+    if (!active || busy) return;
+    const isPinned = pinnedMessages.some((pin) => pin.message_id === messageId);
+    setBusy(true);
+    setError("");
+    try {
+      const { error: pinError } = await createSupabaseBrowserClient().rpc(
+        isPinned ? "chat_unpin_message" : "chat_pin_message",
+        { p_message_id: messageId }
+      );
+      if (pinError) throw pinError;
+      const { data, error: refreshError } = await createSupabaseBrowserClient()
+        .from("chat_message_pins")
+        .select("id,conversation_id,message_id,pinned_by,pinned_at,message:chat_messages!chat_message_pins_message_id_fkey(id,body,sender_id,created_at,is_deleted)")
+        .eq("conversation_id", active.id)
+        .order("pinned_at", { ascending: false });
+      if (refreshError) throw refreshError;
+      setPinnedMessages((data ?? []) as unknown as PinnedMessage[]);
+      setStatus(isPinned ? "Message unpinned." : "Message pinned for everyone in this conversation.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not update pinned messages.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -402,12 +454,12 @@ export default function ServerChat({ userId, email }: { userId: string; email?: 
     <div className="backend-columns">
       <aside className="backend-conversations"><div className="backend-conversations-heading"><h2>{showArchived ? "Archived" : "Conversations"}</h2><button type="button" onClick={() => setShowArchived((current) => !current)}>{showArchived ? "Show active" : "Show archived"}</button></div>{conversations.map((conversation) => <button type="button" key={conversation.id} className={activeId === conversation.id ? "active" : ""} onClick={() => setActiveId(conversation.id)}><strong>{conversation.kind === "group" ? conversation.title || "Group conversation" : conversation.members.find((member) => member.user_id === conversation.otherUserId)?.display_name ?? `Player ${conversation.otherUserId.slice(0, 8)}`}</strong><small>{conversation.messages.at(-1)?.body ?? "No messages yet"}</small>{conversation.unreadCount > 0 && <span className="conversation-unread-count" aria-label={`${conversation.unreadCount} unread messages`}>{conversation.unreadCount > 99 ? "99+" : conversation.unreadCount}</span>}</button>)}{!conversations.length && <p>{loading ? "Loading…" : "No server conversations yet."}</p>}</aside>
       <section className="backend-thread"><h2>{active ? active.kind === "group" ? active.title || "Group conversation" : active.members.find((member) => member.user_id === active.otherUserId)?.display_name ?? `Player ${active.otherUserId.slice(0, 8)}` : "Select a conversation"}</h2>
-        {active && <><div className="backend-thread-tools"><p className="backend-id">Conversation ID: {active.id}{active.closedAt ? " · Closed (read-only)" : ""}</p><button type="button" onClick={() => void setActiveConversationArchived(!active.archivedAt)} disabled={busy}>{active.archivedAt ? "Restore for me" : "Archive for me"}</button></div><div className="backend-messages">{active.hasMore && <button type="button" className="backend-load-older" disabled={loadingOlder} onClick={() => void loadOlderMessages()}>{loadingOlder ? "Loading older messages…" : "Load older messages"}</button>}{active.messages.map((message) => {
+        {active && <><div className="backend-thread-tools"><p className="backend-id">Conversation ID: {active.id}{active.closedAt ? " · Closed (read-only)" : ""}</p><button type="button" onClick={() => void setActiveConversationArchived(!active.archivedAt)} disabled={busy}>{active.archivedAt ? "Restore for me" : "Archive for me"}</button></div>{pinnedMessages.length > 0 && <section className="pinned-messages" aria-label="Pinned messages"><div className="pinned-messages-heading"><strong>Pinned messages</strong><span>{pinnedMessages.length}/10</span></div>{pinnedMessages.map((pin) => <div className="pinned-message-item" key={pin.id}><div><p>{pin.message?.is_deleted ? "Message deleted" : pin.message?.body ?? "Pinned message"}</p><small>{pin.message ? new Date(pin.message.created_at).toLocaleString() : "Message unavailable"}</small></div><button type="button" onClick={() => void togglePinnedMessage(pin.message_id)} disabled={busy}>Unpin</button></div>)}</section>}<div className="backend-messages">{active.hasMore && <button type="button" className="backend-load-older" disabled={loadingOlder} onClick={() => void loadOlderMessages()}>{loadingOlder ? "Loading older messages…" : "Load older messages"}</button>}{active.messages.map((message) => {
           const messageReactions = reactions.filter((reaction) => reaction.message_id === message.id);
           return <article key={message.id} className={message.sender_id === userId ? "mine" : "theirs"}>
             {message.reply_to_message_id && <blockquote className="message-reply-context">{active.messages.find((item) => item.id === message.reply_to_message_id)?.body ?? "Original message"}</blockquote>}<p>{message.body}</p>
             <small>{message.edited_at ? "Edited · " : ""}{message.sender_id === userId ? "You" : active.members.find((member) => member.user_id === message.sender_id)?.display_name ?? "Other player"} · {new Date(message.created_at).toLocaleString()}</small>
-            <div className="message-action-row">{!message.is_deleted && <button type="button" className="message-reply-button" onClick={() => setReplyTo(message)}>Reply</button>}{message.sender_id === userId && !message.is_deleted && Date.now() - new Date(message.created_at).getTime() <= 15 * 60 * 1000 && <><button type="button" className="message-reply-button" onClick={() => void editMessage(message)} disabled={busy}>Edit</button><button type="button" className="message-reply-button" onClick={() => void deleteMessage(message)} disabled={busy}>Delete</button></>}</div><div className="message-reactions">{["👍","❤️","😂","😮","😢","🙏"].map((emoji) => {
+            <div className="message-action-row">{!message.is_deleted && <button type="button" className="message-reply-button" onClick={() => setReplyTo(message)}>Reply</button><button type="button" className="message-reply-button" onClick={() => void togglePinnedMessage(message.id)} disabled={busy}>{pinnedMessages.some((pin) => pin.message_id === message.id) ? "Unpin" : "Pin"}</button>}{message.sender_id === userId && !message.is_deleted && Date.now() - new Date(message.created_at).getTime() <= 15 * 60 * 1000 && <><button type="button" className="message-reply-button" onClick={() => void editMessage(message)} disabled={busy}>Edit</button><button type="button" className="message-reply-button" onClick={() => void deleteMessage(message)} disabled={busy}>Delete</button></>}</div><div className="message-reactions">{["👍","❤️","😂","😮","😢","🙏"].map((emoji) => {
               const matching = messageReactions.filter((reaction) => reaction.emoji === emoji);
               const selected = matching.some((reaction) => reaction.user_id === userId);
               return <button type="button" key={emoji} className={selected ? "selected" : ""} aria-label={`React with ${emoji}`} onClick={() => void toggleReaction(message.id, emoji)}>{emoji}{matching.length > 0 && <span>{matching.length}</span>}</button>;
