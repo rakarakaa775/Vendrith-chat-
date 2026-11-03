@@ -115,15 +115,16 @@
 - [x] Deletion policy: groups are soft-closed rather than hard-deleted, preserving shared message history and moderation evidence. Profile/group avatar objects can be explicitly removed by their authorized owner/admin.
 
 ## Phase 7 — Media & Advanced Features
-**Status:** Notifications, reactions, replies, message edit/delete, inbox, private media/storage, and pinned messages have implementation code; accessibility and localization remain. Final verification is deferred.
+**Status:** Private media/storage, notifications, reactions, replies, message edit/delete, pinned messages, accessibility foundations, and English/Indonesian localization foundations are implemented. Push delivery was evaluated and deliberately deferred pending product consent and PWA prerequisites. Final verification is deferred to Phase 9.
 - [x] Private image/file upload and download in the authenticated conversation view.
 - [x] MIME allow-list, 10 MB per-file limit, generated storage paths, 100 MB account quota, and 25 MB daily upload quota enforced before upload.
 - [x] Private Storage reads restricted by RLS to members of the owning conversation; uploads require a short-lived pending metadata authorization.
 - [x] Private in-app notification persistence, inbox, read/unread state, and per-category preferences for messages/friends/groups/moderation; event triggers cover incoming messages, friend requests, group additions, and moderator report alerts.
 - [x] Notification read/unread state, inbox controls, and realtime inbox refresh; [x] message/group and friend-request notification deep links.
-- [ ] Evaluate push provider and cost/privacy before external push implementation.
-- [x] Persisted message reactions, same-conversation reply context, and author-only 15-minute edit/soft-delete; [ ] pinned messages.
-- [ ] Accessibility and localization foundations.
+- [x] Evaluated direct standards-based Web Push versus Firebase Cloud Messaging: no external push provider or SDK is installed; direct Web Push/VAPID is preferred for a later opt-in implementation, but is deferred until a service worker/PWA shell, explicit user consent, endpoint protection, and lifecycle controls exist. No provider fee or paid plan was approved.
+- [x] Persisted message reactions, same-conversation reply context, author-only 15-minute edit/soft-delete, and pinned messages (maximum 10 per conversation).
+- [x] Accessibility foundations: skip-to-content link, focus-visible indicators, reduced-motion support, semantic landmarks, accessible status/error announcements, message log semantics, and explicit file-input labels.
+- [x] Localization foundations: persistent English/Indonesian language selector, document language synchronization, shared translation dictionary, and translated primary navigation/chat/notification/account controls.
 
 ## Phase 8 — Security, Operations & Production Preparation
 **Status:** Migration reconciliation, attachment RPC hardening, and the initial data-lifecycle/backup-recovery documentation are complete in the repository. Export/deletion implementation, automated backups, observability, deployment preparation, and production integration remain. No production connection is permitted during this pass.
@@ -280,3 +281,13 @@ Only after Phases 1–8 implementation work is complete:
 - [ ] No feature, E2E, browser, or manual QA was run; all multi-account and storage privacy acceptance remains Phase 9.
 
 - [x] Added recipient-controlled friend-request permission. Discovery results show when a player is not accepting requests, and the server rejects requests while disabled.
+
+
+### Phase 7 implementation update — 2026-11-04
+- [x] Accessibility foundation shipped across routes: skip link targets a focusable main landmark, keyboard focus is visible, reduced-motion preferences are respected, forced-colors focus remains visible, status/error feedback uses live regions, and message history exposes log semantics.
+- [x] Added a shared language provider and persistent English/Indonesian selector. Primary chat actions, navigation, community tabs, notification headings/actions/categories, account security headings/forms, and date formatting follow the selected locale.
+- [x] Push provider/cost/privacy evaluation completed. Firebase Cloud Messaging lists Cloud Messaging as no-cost, but it adds Google as a processor/dependency. Direct Web Push with VAPID avoids a separate push SDK/provider contract, but still sends through browser push services and requires a service worker, explicit opt-in, secure storage of subscription endpoints/keys, unsubscribe/expiry cleanup, and operational monitoring. Apple's Web Push documentation supports Home Screen web apps on iOS/iPadOS 16.4+ and requires permission from a user gesture and an active service worker. MDN notes that subscription endpoints are capability URLs and must be kept secret.
+- [x] Decision: no push provider, external SDK, subscription table, or push service was added. Current in-app inbox and realtime notifications remain the supported delivery path. Revisit direct Web Push after PWA/service-worker foundations and explicit approval.
+- [x] Non-Production read-only verification: chat_attachments, chat_message_pins, chat_message_reactions, and notification tables are RLS-enabled; the attachment bucket is private with a 10 MiB limit and the existing MIME allow-list. Public attachment, reaction, notification, and pin RPC entry points inspected are not executable by anon; authenticated-only entry points use invoker security.
+- [x] No new database migration was needed for Phase 7; media and pinned-message migrations are already recorded in the isolated Non-Production migration history.
+- [ ] Feature QA, accessibility audit with assistive technology, translation review, multi-account media privacy checks, and E2E remain deferred to Phase 9.

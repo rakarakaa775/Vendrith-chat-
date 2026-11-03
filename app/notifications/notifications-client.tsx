@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createSupabaseBrowserClient } from "../../lib/supabase/browser";
 import { subscribeToRealtimeRecovery } from "../../lib/realtime-lifecycle.mjs";
+import { useLanguage } from "../../lib/language";
 
 type Notification = {
   id: string; category: "messages" | "friends" | "groups" | "moderation";
@@ -13,6 +14,7 @@ type Preferences = { messages_enabled: boolean; friends_enabled: boolean; groups
 const defaults: Preferences = { messages_enabled: true, friends_enabled: true, groups_enabled: true, moderation_enabled: true };
 
 export default function NotificationsClient({ userId }: { userId: string }) {
+  const { t, locale } = useLanguage();
   const [items, setItems] = useState<Notification[]>([]);
   const [preferences, setPreferences] = useState<Preferences>(defaults);
   const [busy, setBusy] = useState(false);
@@ -78,24 +80,24 @@ export default function NotificationsClient({ userId }: { userId: string }) {
   }
 
   const unread = items.filter((item) => !item.read_at).length;
-  return <main className="notifications-page">
+  return <main id="main-content" tabIndex={-1} className="notifications-page">
     <header className="community-header">
-      <div><p className="auth-eyebrow">VENDRITH CHAT</p><h1>Notifications</h1><p>{unread} unread notification(s)</p></div>
-      <div className="community-header-actions"><a href="/">Back to chat</a><button type="button" onClick={() => void refresh().catch((cause) => setError(cause.message))}>Refresh</button></div>
+      <div><p className="auth-eyebrow">VENDRITH CHAT</p><h1>{t("notifications")}</h1><p>{unread} {t("unreadCount")}</p></div>
+      <div className="community-header-actions"><a href="/">{t("backToChat")}</a><button type="button" onClick={() => void refresh().catch((cause) => setError(cause.message))}>{t("refresh")}</button></div>
     </header>
     <section className="notification-preferences">
-      <div><h2>Notification preferences</h2><p>Choose which in-app events should create notifications.</p></div>
+      <div><h2>{t("preferences")}</h2><p>Choose which in-app events should create notifications.</p></div>
       {(Object.keys(defaults) as (keyof Preferences)[]).map((key) => <label key={key}><input type="checkbox" checked={preferences[key]} disabled={busy} onChange={(event) => void savePreferences({ ...preferences, [key]: event.target.checked })} />{key.replace("_enabled", "").replace(/^./, (letter) => letter.toUpperCase())}</label>)}
     </section>
     <section className="notification-inbox">
-      <div className="notification-inbox-title"><h2>Inbox</h2><button type="button" disabled={busy || unread === 0} onClick={() => void markRead()}>Mark all read</button></div>
+      <div className="notification-inbox-title"><h2>{t("inbox")}</h2><button type="button" disabled={busy || unread === 0} onClick={() => void markRead()}>{t("markAllRead")}</button></div>
       {items.map((item) => <article key={item.id} className={item.read_at ? "notification-item" : "notification-item unread"}>
-        <div><span className="notification-category">{item.category}</span><strong>{item.title}</strong><p>{item.body}</p><small>{new Date(item.created_at).toLocaleString()}</small></div>
-        <div className="notification-actions">{!item.read_at && <button type="button" disabled={busy} onClick={() => void markRead(item.id)}>Mark read</button>}{item.conversation_id && <a href={item.category === "friends" ? "/community?tab=requests" : item.event_type.startsWith("group_invitation") ? "/community?tab=groups" : `/?conversation=${item.conversation_id}`}>{item.category === "friends" ? "Open requests" : item.event_type.startsWith("group_invitation") ? "Open invitations" : "Open chat"}</a>}</div>
+        <div><span className="notification-category">{item.category === "messages" ? t("messageCategory") : item.category === "friends" ? t("friendCategory") : item.category === "groups" ? t("groupCategory") : t("moderationCategory")}</span><strong>{item.title}</strong><p>{item.body}</p><small>{new Date(item.created_at).toLocaleString(locale === "id" ? "id-ID" : "en-US")}</small></div>
+        <div className="notification-actions">{!item.read_at && <button type="button" disabled={busy} onClick={() => void markRead(item.id)}>{t("markRead")}</button>}{item.conversation_id && <a href={item.category === "friends" ? "/community?tab=requests" : item.event_type.startsWith("group_invitation") ? "/community?tab=groups" : `/?conversation=${item.conversation_id}`}>{item.category === "friends" ? "Open requests" : item.event_type.startsWith("group_invitation") ? "Open invitations" : "Open chat"}</a>}</div>
       </article>)}
       {!items.length && <p className="notification-empty">You’re all caught up. New friend requests and incoming messages will appear here.</p>}
     </section>
-    <p className="community-notice" role="status">{notice}</p>
-    {error && <p className="community-error" role="alert">{error}</p>}
+    <p className="community-notice" role="status" aria-live="polite">{notice}</p>
+    {error && <p className="community-error" role="alert" aria-live="assertive">{error}</p>}
   </main>;
 }

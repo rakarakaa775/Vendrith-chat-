@@ -133,7 +133,7 @@ export default function ChatBackendConsole({ userId }: { userId: string }) {
   const activeConversation = conversations.find((conversation) => conversation.id === activeId) ?? null;
 
   return (
-    <main className="backend-test-page">
+    <main id="main-content" tabIndex={-1} className="backend-test-page">
       <header className="backend-test-header">
         <div><p className="auth-eyebrow">NON-PRODUCTION BACKEND TEST</p><h1>Vendrith Chat · Server test console</h1><p>All operations target the isolated E2E project. No production data is used.</p></div>
         <Link href="/">Back to chat preview</Link>

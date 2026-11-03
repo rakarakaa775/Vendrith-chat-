@@ -87,7 +87,7 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="auth-page">
+    <main id="main-content" tabIndex={-1} className="auth-page">
       <section className="auth-card">
         <div className="auth-brand"><span>V</span><div><strong>VENDRITH</strong><small>PLAYER MESSENGER</small></div></div>
         <p className="auth-eyebrow">NON-PRODUCTION TEST ENVIRONMENT</p>

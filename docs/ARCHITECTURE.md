@@ -178,3 +178,12 @@ The current project execution pass prioritizes implementing all roadmap features
 - The invitation table's RLS-enabled/no-policy advisor notice is intentional: direct table access is revoked and RPCs run in the private schema.
 
 - Friend-request acceptance is controlled by chat_profiles.allow_friend_requests. The discovery RPC returns only a boolean acceptance state (never contact data), the UI disables the request action when false, and the send RPC enforces the preference server-side.
+
+
+### Phase 7 accessibility, localization, media, and push decision — 2026-11-04
+
+- A shared client language provider supports English (en) and Indonesian (id), persists the preference in local storage, and synchronizes the document lang attribute. The dictionary is intentionally small and covers primary navigation and the most-used chat, community, notification, and account controls; untranslated long-form/help text remains in English pending a full translation pass.
+- All route main landmarks are programmatically focusable and targeted by a skip-to-content link. Global focus-visible outlines, reduced-motion overrides, forced-colors focus treatment, file-input labels, status/error live regions, and message-log semantics establish the accessibility baseline.
+- This is a foundation, not a WCAG conformance claim. Screen-reader review, contrast measurements, keyboard-flow acceptance, and full translation coverage are deferred to Phase 9.
+- Push decision: retain persisted in-app notifications and Realtime refresh. Do not add FCM, OneSignal, or another external push SDK/provider in Phase 7. Direct standards-based Web Push using VAPID is the preferred future path if approved; it still relies on browser push relays, requires a service worker and explicit permission, and requires protecting subscription endpoint URLs and encryption keys. iOS/iPadOS support requires a Home Screen web app (16.4+) and user-gesture permission. No push subscription data is currently collected or stored.
+- References used for the push assessment: MDN Push API (https://developer.mozilla.org/en-US/docs/Web/API/Push_API); Apple Web Push (https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers); Firebase pricing (https://firebase.google.com/pricing).

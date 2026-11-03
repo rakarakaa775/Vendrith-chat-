@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { createSupabaseBrowserClient } from "../../lib/supabase/browser";
+import { useLanguage } from "../../lib/language";
 import { subscribeToRealtimeRecovery } from "../../lib/realtime-lifecycle.mjs";
 
 type Profile = {
@@ -33,16 +34,17 @@ type GroupReport = { report_id: string; target_user_id: string | null; message_i
 type ModerationEvent = { id: string; actor_id: string; report_id: string | null; target_user_id: string | null; action: string; note: string; created_at: string };
 type Tab = "discover" | "friends" | "requests" | "blocked" | "groups" | "profile";
 
-const tabs: { id: Tab; label: string }[] = [
-  { id: "discover", label: "Discover" },
-  { id: "friends", label: "Friends" },
-  { id: "requests", label: "Requests" },
-  { id: "blocked", label: "Blocked" },
-  { id: "groups", label: "Groups" },
-  { id: "profile", label: "My profile" }
+const tabs: { id: Tab; labelKey: "discover" | "friends" | "requests" | "blocked" | "groups" | "profile" }[] = [
+  { id: "discover", labelKey: "discover" },
+  { id: "friends", labelKey: "friends" },
+  { id: "requests", labelKey: "requests" },
+  { id: "blocked", labelKey: "blocked" },
+  { id: "groups", labelKey: "groups" },
+  { id: "profile", labelKey: "profile" }
 ];
 
 export default function CommunityClient({ userId }: { userId: string }) {
+  const { t } = useLanguage();
   const [tab, setTab] = useState<Tab>("discover");
   const [profile, setProfile] = useState<Profile | null>(null);
   const [username, setUsername] = useState("");
@@ -457,35 +459,35 @@ export default function CommunityClient({ userId }: { userId: string }) {
   const presenceByUser = new Map(presence.map((item) => [item.friend_user_id, item]));
 
   return (
-    <main className="community-page">
+    <main id="main-content" tabIndex={-1} className="community-page">
       <header className="community-header">
         <div>
           <p className="auth-eyebrow">VENDRITH SOCIAL</p>
-          <h1>Community</h1>
+          <h1>{t("community")}</h1>
           <p>Find players, manage friendships, and control your visibility.</p>
         </div>
         <div className="community-header-actions">
-          <a href="/">Back to chat</a>
-          <button type="button" onClick={() => void refresh().catch((cause) => setError(cause.message))}>Refresh</button>
+          <a href="/">{t("backToChat")}</a>
+          <button type="button" onClick={() => void refresh().catch((cause) => setError(cause.message))}>{t("refresh")}</button>
         </div>
       </header>
 
       <nav className="community-tabs" aria-label="Community sections">
         {tabs.map((item) => (
-          <button key={item.id} type="button" className={tab === item.id ? "active" : ""} onClick={() => setTab(item.id)}>
-            {item.label}
+          <button key={item.id} type="button" aria-current={tab === item.id ? "page" : undefined} className={tab === item.id ? "active" : ""} onClick={() => setTab(item.id)}>
+            {t(item.labelKey)}
             {item.id === "requests" && incoming.length > 0 && <span>{incoming.length}</span>}
           </button>
         ))}
       </nav>
 
-      <section className="community-panel">
+      <section className="community-panel" aria-label={t(tabs.find((item) => item.id === tab)?.labelKey ?? "discover")}>
         {tab === "discover" && (
           <>
-            <div className="community-section-title"><div><h2>Find players</h2><p>Search by public username or display name. Email addresses are never shown.</p></div></div>
+            <div className="community-section-title"><div><h2>{t("findPlayers")}</h2><p>Search by public username or display name. Email addresses are never shown.</p></div></div>
             <form className="community-search" onSubmit={searchPlayers}>
               <input value={query} onChange={(event) => setQuery(event.target.value)} minLength={2} maxLength={40} placeholder="Search username or display name…" aria-label="Search players" />
-              <button type="submit" disabled={busy === "search" || query.trim().length < 2}>{busy === "search" ? "Searching…" : "Search"}</button>
+              <button type="submit" disabled={busy === "search" || query.trim().length < 2}>{busy === "search" ? "Searching…" : t("search")}</button>
             </form>
             <div className="community-list">
               {results.map((player) => {
@@ -604,7 +606,7 @@ export default function CommunityClient({ userId }: { userId: string }) {
                 const canManage = myRole === "owner" || myRole === "admin";
                 const canModerate = canManage || myRole === "moderator";
                 return <article className="community-group-card" key={group.id}>
-                  <div className="community-group-heading"><div className="community-group-identity">{group.avatar_display_url ? <img className="community-group-avatar" src={group.avatar_display_url} alt={`${group.title} avatar`} /> : <div className="community-group-avatar community-group-avatar-fallback">{group.title.slice(0, 1).toUpperCase()}</div>}<div><strong>{group.title}</strong><span>{group.members.length} members · Your role: {myRole}{group.closed_at ? " · Closed" : ""}</span>{group.description && <p>{group.description}</p>}</div></div><div>{(myRole === "owner" || myRole === "admin") && !group.closed_at && <><button className="community-subtle-button" type="button" onClick={() => void editGroupMetadata(group)} disabled={Boolean(busy)}>Edit details</button><label className="community-subtle-button community-file-button">Change avatar<input type="file" accept="image/jpeg,image/png,image/webp" disabled={Boolean(busy)} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void uploadGroupAvatar(group, file); }} /></label>{(group.avatar_path || group.avatar_url) && <button className="community-subtle-button" type="button" onClick={() => void removeGroupAvatar(group)} disabled={Boolean(busy)}>Remove avatar</button>}</>}{myRole === "owner" && !group.closed_at && <button className="community-danger-button" type="button" onClick={() => { if (window.confirm("Close this group for everyone? Members will keep read access, but new messages will be blocked.")) void perform(`close-group:${group.id}`, async () => { const { error: rpcError } = await supabase.rpc("chat_close_group", { p_conversation_id: group.id }); if (rpcError) throw rpcError; }, "Group closed. Members retain read access."); }} disabled={Boolean(busy)}>Close group</button>}<button className="community-subtle-button" type="button" onClick={() => void perform(`leave-group:${group.id}`, async () => { const { error: rpcError } = await supabase.rpc("chat_leave_group", { p_conversation_id: group.id }); if (rpcError) throw rpcError; }, "You left the group.")} disabled={Boolean(busy)}>Leave group</button></div></div>
+                  <div className="community-group-heading"><div className="community-group-identity">{group.avatar_display_url ? <img className="community-group-avatar" src={group.avatar_display_url} alt={`${group.title} avatar`} /> : <div className="community-group-avatar community-group-avatar-fallback">{group.title.slice(0, 1).toUpperCase()}</div>}<div><strong>{group.title}</strong><span>{group.members.length} members · Your role: {myRole}{group.closed_at ? " · Closed" : ""}</span>{group.description && <p>{group.description}</p>}</div></div><div>{(myRole === "owner" || myRole === "admin") && !group.closed_at && <><button className="community-subtle-button" type="button" onClick={() => void editGroupMetadata(group)} disabled={Boolean(busy)}>Edit details</button><label className="community-subtle-button community-file-button">Change avatar<input aria-label="Choose group avatar image" type="file" accept="image/jpeg,image/png,image/webp" disabled={Boolean(busy)} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void uploadGroupAvatar(group, file); }} /></label>{(group.avatar_path || group.avatar_url) && <button className="community-subtle-button" type="button" onClick={() => void removeGroupAvatar(group)} disabled={Boolean(busy)}>Remove avatar</button>}</>}{myRole === "owner" && !group.closed_at && <button className="community-danger-button" type="button" onClick={() => { if (window.confirm("Close this group for everyone? Members will keep read access, but new messages will be blocked.")) void perform(`close-group:${group.id}`, async () => { const { error: rpcError } = await supabase.rpc("chat_close_group", { p_conversation_id: group.id }); if (rpcError) throw rpcError; }, "Group closed. Members retain read access."); }} disabled={Boolean(busy)}>Close group</button>}<button className="community-subtle-button" type="button" onClick={() => void perform(`leave-group:${group.id}`, async () => { const { error: rpcError } = await supabase.rpc("chat_leave_group", { p_conversation_id: group.id }); if (rpcError) throw rpcError; }, "You left the group.")} disabled={Boolean(busy)}>Leave group</button></div></div>
                   {group.members.map((member) => <div className="community-group-member" key={member.user_id}>
                     <span className="community-member-identity">{friendAvatarUrls[member.user_id] ? <img className="community-member-avatar" src={friendAvatarUrls[member.user_id]} alt="" /> : <span className="community-member-avatar community-group-avatar-fallback">{member.display_name.slice(0, 1).toUpperCase()}</span>}<span>{member.display_name} {member.username && <small>@{member.username}</small>}</span></span>
                     <strong>{member.role}</strong>
@@ -646,7 +648,7 @@ export default function CommunityClient({ userId }: { userId: string }) {
             <div className="community-section-title"><div><h2>Your community profile</h2><p>This profile is separate from your sign-in email and is used for player discovery.</p></div></div>
             <div className="community-profile-avatar-row">
               {profileAvatarUrl ? <img className="community-profile-avatar" src={profileAvatarUrl} alt="Your profile avatar" /> : <div className="community-profile-avatar community-group-avatar-fallback">{(displayName || username || "V").slice(0, 1).toUpperCase()}</div>}
-              <div><strong>Profile avatar</strong><p>Private image, visible only to you and accepted friends. JPG, PNG, or WebP up to 5 MB.</p><label className="community-subtle-button community-file-button">Upload avatar<input type="file" accept="image/jpeg,image/png,image/webp" disabled={Boolean(busy) || !profile} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void uploadProfileAvatar(file); }} /></label>{profile?.avatar_path && <button className="community-subtle-button" type="button" onClick={() => void removeProfileAvatar()} disabled={Boolean(busy)}>Remove avatar</button>}</div>
+              <div><strong>Profile avatar</strong><p>Private image, visible only to you and accepted friends. JPG, PNG, or WebP up to 5 MB.</p><label className="community-subtle-button community-file-button">Upload avatar<input aria-label="Choose profile avatar image" type="file" accept="image/jpeg,image/png,image/webp" disabled={Boolean(busy) || !profile} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void uploadProfileAvatar(file); }} /></label>{profile?.avatar_path && <button className="community-subtle-button" type="button" onClick={() => void removeProfileAvatar()} disabled={Boolean(busy)}>Remove avatar</button>}</div>
             </div>
             <form className="community-profile-form" onSubmit={saveProfile}>
               <label>Username<input value={username} onChange={(event) => setUsername(event.target.value)} minLength={3} maxLength={20} pattern="[A-Za-z0-9_]+" required placeholder="your_username" /></label>
@@ -662,9 +664,9 @@ export default function CommunityClient({ userId }: { userId: string }) {
         )}
       </section>
 
-      <footer className="community-status" role="status">
+      <footer className="community-status" role="status" aria-live="polite">
         <strong>{notice}</strong>
-        {error && <p>{error}</p>}
+        {error && <p role="alert">{error}</p>}
         <small>Community actions are handled by authenticated Non-Production RPCs. Presence is approximate and expires automatically.</small>
       </footer>
     </main>

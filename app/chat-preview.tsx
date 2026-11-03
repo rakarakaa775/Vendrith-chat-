@@ -142,7 +142,7 @@ export default function ChatPreview({ authenticatedLabel }: { authenticatedLabel
   }
 
   return (
-    <main className={`app-shell ${mobileShowList ? "mobile-list-open" : "mobile-chat-open"}`}>
+    <main id="main-content" tabIndex={-1} className={`app-shell ${mobileShowList ? "mobile-list-open" : "mobile-chat-open"}`}>
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark">V</div>

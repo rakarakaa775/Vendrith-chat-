@@ -190,3 +190,18 @@
 .community-member-identity{display:flex;align-items:center;gap:9px}
 .community-member-avatar{width:30px;height:30px;flex:none;object-fit:cover;border-radius:9px;border:1px solid #405449}
 .community-member-identity>span:last-child{display:grid;gap:3px}
+
+/* Phase 7 accessibility and localization foundations */
+.skip-to-content{position:fixed;z-index:10000;top:8px;left:8px;transform:translateY(-160%);padding:12px 16px;border-radius:8px;background:#f0f6ed;color:#14251b;font-weight:700;text-decoration:none}
+.skip-to-content:focus{transform:translateY(0);outline:3px solid #c4d69e;outline-offset:3px}
+.language-switcher{position:fixed;z-index:999;right:12px;bottom:12px;display:flex;align-items:center;gap:7px;padding:7px 9px;border:1px solid #49634f;border-radius:10px;background:#12221b;color:#e4eee6;box-shadow:0 4px 18px #0005;font-size:11px}
+.language-switcher label{font-weight:700}
+.language-switcher select{max-width:132px;border:1px solid #49634f;border-radius:6px;padding:5px 7px;background:#0b1713;color:#e4eee6;font:inherit}
+:where(a,button,input,select,textarea,[tabindex]):focus-visible{outline:3px solid #c4d69e!important;outline-offset:3px!important}
+:where(button,a,input,select,textarea){touch-action:manipulation}
+.backend-messages{scroll-behavior:smooth}
+.community-file-button:focus-within{outline:3px solid #c4d69e;outline-offset:3px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+@media(forced-colors:active){:where(a,button,input,select,textarea):focus-visible{outline:3px solid Highlight!important}.skip-to-content{border:1px solid ButtonText}}
+.language-toolbar{display:flex;justify-content:flex-end;padding:8px 12px 0}
+.language-switcher{position:static;z-index:auto;width:max-content;max-width:100%;margin:0;box-shadow:none}

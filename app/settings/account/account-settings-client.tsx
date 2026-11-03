@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { createSupabaseBrowserClient } from "../../../lib/supabase/browser";
+import { useLanguage } from "../../../lib/language";
 
 function formatSessionTimestamp(value: string) {
   const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/.test(value) ? value : value + "Z";
@@ -19,6 +20,7 @@ type AccountSession = {
 };
 
 export default function AccountSettingsClient() {
+  const { t } = useLanguage();
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
   const [email, setEmail] = useState("");
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
@@ -123,8 +125,8 @@ export default function AccountSettingsClient() {
     finally { setBusy(false); }
   }
 
-  return <main className="account-settings-page">
-    <header className="community-header"><div><p className="auth-eyebrow">VENDRITH CHAT SECURITY</p><h1>Account & sessions</h1><p>Manage the password and active sign-in sessions for this Non-Production Chat account.</p></div><div className="community-header-actions"><a href="/">Back to chat</a></div></header>
+  return <main id="main-content" tabIndex={-1} className="account-settings-page">
+    <header className="community-header"><div><p className="auth-eyebrow">VENDRITH CHAT SECURITY</p><h1>{t("accountSessions")}</h1><p>Manage the password and active sign-in sessions for this Non-Production Chat account.</p></div><div className="community-header-actions"><a href="/">{t("backToChat")}</a></div></header>
     <section className="account-settings-card">
       <h2>Current account</h2><p><strong>Email:</strong> {email || "Unavailable"}</p><p><strong>Current session expires:</strong> {expiresAt ? new Date(expiresAt * 1000).toLocaleString() : "Unavailable"}</p>
       <p className="community-profile-note">Session inventory is loaded by an authenticated server-side database function scoped to your Auth UUID. Tokens and IP addresses are never displayed.</p>
@@ -142,22 +144,22 @@ export default function AccountSettingsClient() {
       <button type="button" className="community-danger-button" disabled={busy || sessions.every((session) => session.is_current)} onClick={() => void signOutOtherSessions()}>Sign out all other sessions</button>
     </section>
     <section className="account-settings-card">
-      <h2>Change password</h2>
+      <h2>{t("changePassword")}</h2>
       <form className="account-password-form" onSubmit={updatePassword}>
-        <label>Current password<input type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required /></label>
-        <label>New password<input type="password" autoComplete="new-password" minLength={12} value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
-        <label>Confirm new password<input type="password" autoComplete="new-password" minLength={12} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required /></label>
-        <button type="submit" disabled={busy || !currentPassword || !password || !confirmPassword}>{busy ? "Saving…" : "Update password"}</button>
+        <label>{t("currentPassword")}<input type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required /></label>
+        <label>{t("newPassword")}<input type="password" autoComplete="new-password" minLength={12} value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
+        <label>{t("confirmPassword")}<input type="password" autoComplete="new-password" minLength={12} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required /></label>
+        <button type="submit" disabled={busy || !currentPassword || !password || !confirmPassword}>{busy ? "Saving…" : t("updatePassword")}</button>
       </form>
     </section>
     <section className="account-settings-card">
       <h2>Delete Vendrith Chat account</h2>
       <p>This permanently removes your Chat account, public profile, friendships, notifications, presence, and uploaded attachments. Messages already sent remain in other participants’ conversations and show the author as <strong>Deleted account</strong>.</p>
       <p className="community-profile-note">For security, deletion requires your current password and a recent sign-in. If you own a group, transfer ownership before continuing. This action cannot be undone.</p>
-      <label>Current password<input type="password" autoComplete="current-password" value={deletionPassword} onChange={(event) => setDeletionPassword(event.target.value)} /></label>
+      <label>{t("currentPassword")}<input type="password" autoComplete="current-password" value={deletionPassword} onChange={(event) => setDeletionPassword(event.target.value)} /></label>
       <label>Type DELETE MY VENDRITH ACCOUNT<input value={deletionConfirmation} onChange={(event) => setDeletionConfirmation(event.target.value)} autoComplete="off" /></label>
       <button type="button" className="community-danger-button" disabled={busy || !deletionPassword || deletionConfirmation !== "DELETE MY VENDRITH ACCOUNT"} onClick={() => void deleteAccount()}>{busy ? "Deleting account…" : "Permanently delete account"}</button>
     </section>
-    <footer className="community-status" role="status"><strong>{notice}</strong>{error && <p>{error}</p>}</footer>
+    <footer className="community-status" role="status" aria-live="polite"><strong>{notice}</strong>{error && <p>{error}</p>}</footer>
   </main>;
 }

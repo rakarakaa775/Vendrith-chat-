@@ -57,7 +57,7 @@ export default function RealtimeProbeClient({ userId }: { userId: string }) {
   }, []);
 
   return (
-    <main className="auth-page" style={{ maxWidth: 760, margin: "0 auto", padding: "32px 20px" }}>
+    <main id="main-content" tabIndex={-1} className="auth-page" style={{ maxWidth: 760, margin: "0 auto", padding: "32px 20px" }}>
       <p className="auth-eyebrow">NON-PRODUCTION SECURITY DIAGNOSTIC</p>
       <h1>Realtime membership probe</h1>
       <p>Signed-in Auth UUID: <code>{userId}</code></p>
