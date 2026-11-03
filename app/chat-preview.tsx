@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { filterConversations } from "../lib/filter-conversations.mjs";
 import { createLocalChatStore, type ChatMessage } from "../lib/chat-engine.mjs";
+import { createLocalChatRepository } from "../lib/chat-repository.mjs";
 import { createSupabaseBrowserClient } from "../lib/supabase/browser";
 
 type Conversation = {
@@ -36,6 +37,10 @@ const initialMessages: Record<string, ChatMessage[]> = {
 
 function createStore() {
   return createLocalChatStore(window.localStorage, { seed: initialMessages });
+}
+
+function createRepository() {
+  return createLocalChatRepository(createStore());
 }
 
 export default function ChatPreview({ authenticatedLabel }: { authenticatedLabel?: string }) {
@@ -77,15 +82,10 @@ export default function ChatPreview({ authenticatedLabel }: { authenticatedLabel
     setSendError("");
     await new Promise((resolve) => window.setTimeout(resolve, 0));
     try {
-      const result = createStore().send({
-        conversationId: request.conversationId,
-        senderId: "local-player",
-        clientMessageId: request.clientMessageId,
-        body: request.body,
-        sender: "You",
-        mine: true
-      });
-      setMessagesByConversation((current) => ({ ...current, [request.conversationId]: result.messages }));
+      const repository = createRepository();
+      await repository.sendMessage(request);
+      const savedMessages = await repository.loadMessages?.(request.conversationId) ?? [];
+      setMessagesByConversation((current) => ({ ...current, [request.conversationId]: savedMessages }));
       setDraft((current) => current === request.body ? "" : current);
       setFailedRequest(null);
       setSendError("");

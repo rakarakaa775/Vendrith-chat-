@@ -145,6 +145,12 @@ Only after Phases 1–8 implementation work is complete:
 - Never claim end-to-end functionality based only on implementation code or a successful build.
 
 
+### Chat Engine repository boundary — 2026-11-04
+- [x] Added a shared message-command repository contract for local preview and authenticated Supabase modes.
+- [x] Added local and Supabase adapters for `sendMessage`; local preview reads persisted messages through the same repository boundary, while the remote adapter delegates authorization and persistence to the existing authenticated RPCs.
+- [ ] Broaden the repository boundary to cover conversation discovery, history pagination, realtime lifecycle, and other domain operations before marking Phase 2 consolidation complete.
+- No unit, E2E, browser, manual, or QA tests were run; final verification remains deferred.
+
 ### Implementation update — 2026-11-03
 - [x] Added per-membership `last_read_at` state and authenticated RPCs `chat_mark_conversation_read` / `chat_list_unread_counts` in Non-Production.
 - [x] Chat client now records a read receipt when a conversation becomes active and displays server-calculated unread counts in the conversation list.

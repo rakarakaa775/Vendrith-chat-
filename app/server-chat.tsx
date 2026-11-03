@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { createSupabaseBrowserClient } from "../lib/supabase/browser";
 import { mergeRealtimeMessage } from "../lib/realtime-messages.mjs";
+import { createSupabaseChatRepository } from "../lib/chat-repository.mjs";
 
 type Message = {
   id: string;
@@ -351,16 +352,7 @@ export default function ServerChat({ userId, email }: { userId: string; email?: 
     if (busy) return;
     setBusy(true); setError("");
     try {
-      const { error: rpcError } = await createSupabaseBrowserClient().rpc(
-        request.replyToMessageId ? "chat_send_message_with_reply" : "chat_send_message",
-        {
-          p_conversation_id: request.conversationId,
-          p_client_message_id: request.clientMessageId,
-          p_body: request.body,
-          ...(request.replyToMessageId ? { p_reply_to_message_id: request.replyToMessageId } : {})
-        }
-      );
-      if (rpcError) throw rpcError;
+      await createSupabaseChatRepository(createSupabaseBrowserClient()).sendMessage(request);
       setDraft((current) => current === request.body ? "" : current);
       setReplyTo(null);
       setFailedRequest(null);

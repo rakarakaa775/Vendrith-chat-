@@ -88,6 +88,10 @@ All exposed Chat tables have RLS enabled. Direct-message writes and social/group
 
 Local preview data must never be represented as shared or server-persisted.
 
+### Chat repository boundary
+
+Local preview and authenticated remote chat now share a domain-level message-command contract in `lib/chat-repository.mjs`. The local adapter delegates to the versioned browser store; the remote adapter delegates to authenticated Supabase message RPCs. This boundary intentionally does not own authorization: remote database RPCs remain authoritative. The first increment covers message sending and local message loading only. Conversation discovery, history pagination, realtime lifecycle, and the remaining domain operations are not yet consolidated and must be migrated incrementally without changing persistence semantics.
+
 ## 7. Messaging and realtime
 
 - Sender identity is derived from verified Auth claims.
