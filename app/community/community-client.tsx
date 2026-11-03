@@ -11,8 +11,10 @@ type Profile = {
   discoverable: boolean;
   show_online_status: boolean;
   show_last_seen: boolean;
+  avatar_path: string | null;
+  allow_friend_requests: boolean;
 };
-type SearchUser = { user_id: string; username: string; display_name: string };
+type SearchUser = { user_id: string; username: string; display_name: string; accepts_friend_requests: boolean };
 type Friend = { friend_user_id: string; username: string; display_name: string; friends_since: string };
 type FriendRequest = {
   request_id: string;
@@ -25,7 +27,8 @@ type FriendRequest = {
 type BlockedUser = { blocked_user_id: string; username: string; display_name: string; blocked_at: string };
 type Presence = { friend_user_id: string; is_online: boolean; last_seen_at: string | null };
 type GroupMember = { user_id: string; role: "owner" | "admin" | "moderator" | "member"; username: string | null; display_name: string };
-type GroupConversation = { id: string; title: string; description: string; avatar_url: string | null; closed_at: string | null; created_at: string; members: GroupMember[] };
+type GroupConversation = { id: string; title: string; description: string; avatar_url: string | null; avatar_path: string | null; avatar_display_url: string | null; closed_at: string | null; created_at: string; members: GroupMember[] };
+type GroupInvitation = { invitation_id: string; conversation_id: string; group_title: string; group_description: string; inviter_id: string; inviter_username: string; inviter_display_name: string; invitee_id: string; invitee_username: string; invitee_display_name: string; direction: "incoming" | "outgoing"; created_at: string };
 type GroupReport = { report_id: string; target_user_id: string | null; message_id: string | null; category: string; details: string; created_at: string };
 type ModerationEvent = { id: string; actor_id: string; report_id: string | null; target_user_id: string | null; action: string; note: string; created_at: string };
 type Tab = "discover" | "friends" | "requests" | "blocked" | "groups" | "profile";
@@ -45,6 +48,7 @@ export default function CommunityClient({ userId }: { userId: string }) {
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [discoverable, setDiscoverable] = useState(false);
+  const [allowFriendRequests, setAllowFriendRequests] = useState(true);
   const [showOnline, setShowOnline] = useState(false);
   const [showLastSeen, setShowLastSeen] = useState(false);
   const [query, setQuery] = useState("");
@@ -54,6 +58,9 @@ export default function CommunityClient({ userId }: { userId: string }) {
   const [blocked, setBlocked] = useState<BlockedUser[]>([]);
   const [presence, setPresence] = useState<Presence[]>([]);
   const [groups, setGroups] = useState<GroupConversation[]>([]);
+  const [groupInvitations, setGroupInvitations] = useState<GroupInvitation[]>([]);
+  const [profileAvatarUrl, setProfileAvatarUrl] = useState<string | null>(null);
+  const [friendAvatarUrls, setFriendAvatarUrls] = useState<Record<string, string>>({});
   const [groupTitle, setGroupTitle] = useState("");
   const [groupMemberId, setGroupMemberId] = useState("");
   const [reportsByGroup, setReportsByGroup] = useState<Record<string, GroupReport[]>>({});
@@ -67,31 +74,47 @@ export default function CommunityClient({ userId }: { userId: string }) {
 
   const refresh = useCallback(async () => {
     setError("");
-    const [profileResult, friendsResult, requestsResult, blockedResult, presenceResult, groupsResult] = await Promise.all([
+    const [profileResult, friendsResult, requestsResult, blockedResult, presenceResult, groupsResult, invitationsResult, friendAvatarsResult] = await Promise.all([
       supabase.rpc("chat_get_my_profile"),
       supabase.rpc("chat_list_friends"),
       supabase.rpc("chat_list_friend_requests"),
       supabase.rpc("chat_list_blocked_users"),
       supabase.rpc("chat_list_friend_presence"),
-      supabase.from("chat_conversations").select("id,title,description,avatar_url,closed_at,created_at").eq("kind", "group").order("created_at", { ascending: false })
+      supabase.from("chat_conversations").select("id,title,description,avatar_url,avatar_path,closed_at,created_at").eq("kind", "group").order("created_at", { ascending: false }),
+      supabase.rpc("chat_list_group_invitations"),
+      supabase.rpc("chat_list_friend_avatar_paths")
     ]);
-    const failed = [profileResult, friendsResult, requestsResult, blockedResult, presenceResult, groupsResult].find((item) => item.error);
+    const failed = [profileResult, friendsResult, requestsResult, blockedResult, presenceResult, groupsResult, invitationsResult, friendAvatarsResult].find((item) => item.error);
     if (failed?.error) throw failed.error;
 
     const ownProfile = (profileResult.data ?? null) as Profile | null;
     setProfile(ownProfile);
+    if (ownProfile?.avatar_path) {
+      const { data: avatarData } = await supabase.storage.from("vendrith-chat-avatars").createSignedUrl(ownProfile.avatar_path, 3600);
+      setProfileAvatarUrl(avatarData?.signedUrl ?? null);
+    } else {
+      setProfileAvatarUrl(null);
+    }
     if (ownProfile) {
       setUsername(ownProfile.username ?? "");
       setDisplayName(ownProfile.display_name ?? "");
       setDiscoverable(Boolean(ownProfile.discoverable));
+      setAllowFriendRequests(Boolean(ownProfile.allow_friend_requests));
       setShowOnline(Boolean(ownProfile.show_online_status));
       setShowLastSeen(Boolean(ownProfile.show_last_seen));
     }
     setFriends((friendsResult.data ?? []) as Friend[]);
+    const avatarRows = (friendAvatarsResult.data ?? []) as { friend_user_id: string; avatar_path: string }[];
+    const signedFriendAvatars = await Promise.all(avatarRows.map(async (row) => {
+      const { data } = await supabase.storage.from("vendrith-chat-avatars").createSignedUrl(row.avatar_path, 3600);
+      return data?.signedUrl ? [row.friend_user_id, data.signedUrl] as const : null;
+    }));
+    setFriendAvatarUrls(Object.fromEntries(signedFriendAvatars.filter((entry): entry is readonly [string, string] => entry !== null)));
     setRequests((requestsResult.data ?? []) as FriendRequest[]);
     setBlocked((blockedResult.data ?? []) as BlockedUser[]);
     setPresence((presenceResult.data ?? []) as Presence[]);
-    const groupRows = (groupsResult.data ?? []) as { id: string; title: string; description: string; avatar_url: string | null; closed_at: string | null; created_at: string }[];
+    setGroupInvitations((invitationsResult.data ?? []) as GroupInvitation[]);
+    const groupRows = (groupsResult.data ?? []) as { id: string; title: string; description: string; avatar_url: string | null; avatar_path: string | null; closed_at: string | null; created_at: string }[];
     const expandedGroups = await Promise.all(groupRows.map(async (group) => {
       const [membersResult, profilesResult] = await Promise.all([
         supabase.from("chat_members").select("user_id,role").eq("conversation_id", group.id),
@@ -105,7 +128,16 @@ export default function CommunityClient({ userId }: { userId: string }) {
         username: profiles.get(member.user_id)?.username ?? "player",
         display_name: profiles.get(member.user_id)?.display_name ?? "Vendrith player"
       }));
-      return { ...group, title: group.title || "Untitled group", description: group.description || "", members };
+      const { data: avatarData } = group.avatar_path
+        ? await supabase.storage.from("vendrith-chat-avatars").createSignedUrl(group.avatar_path, 3600)
+        : { data: null };
+      return {
+        ...group,
+        title: group.title || "Untitled group",
+        description: group.description || "",
+        avatar_display_url: avatarData?.signedUrl ?? group.avatar_url,
+        members
+      };
     }));
     setGroups(expandedGroups);
     setNotice("Community data is up to date.");
@@ -194,6 +226,10 @@ export default function CommunityClient({ userId }: { userId: string }) {
         p_show_last_seen: showLastSeen
       });
       if (privacyError) throw privacyError;
+      const { error: requestPrivacyError } = await supabase.rpc("chat_set_friend_request_privacy", {
+        p_allow: allowFriendRequests
+      });
+      if (requestPrivacyError) throw requestPrivacyError;
     }, "Your Vendrith Chat profile and privacy settings were saved.");
   }
 
@@ -285,7 +321,7 @@ export default function CommunityClient({ userId }: { userId: string }) {
     await perform(`group-metadata:${group.id}`, async () => {
       const { error: rpcError } = await supabase.rpc("chat_update_group_metadata", {
         p_conversation_id: group.id, p_title: nextTitle.trim(),
-        p_description: nextDescription.trim(), p_avatar_url: group.avatar_url
+        p_description: nextDescription.trim(), p_avatar_url: group.avatar_path ?? group.avatar_url
       });
       if (rpcError) throw rpcError;
     }, "Group details updated.");
@@ -302,16 +338,117 @@ export default function CommunityClient({ userId }: { userId: string }) {
     }, "Group ownership transferred.");
   }
 
-  async function addGroupMember(groupId: string) {
+  async function inviteGroupMember(groupId: string) {
     if (!groupMemberId || busy) return;
-    await perform(`add-group-member:${groupId}`, async () => {
-      const { error: rpcError } = await supabase.rpc("chat_add_group_member", {
+    await perform(`invite-group-member:${groupId}`, async () => {
+      const { error: rpcError } = await supabase.rpc("chat_create_group_invitation", {
         p_conversation_id: groupId,
-        p_member_id: groupMemberId
+        p_invitee_id: groupMemberId
       });
       if (rpcError) throw rpcError;
       setGroupMemberId("");
-    }, "Player added to group.");
+    }, "Group invitation sent. The player must accept before joining.");
+  }
+
+  async function respondToGroupInvitation(invitationId: string, accept: boolean) {
+    await perform(`group-invitation:${invitationId}`, async () => {
+      const { error: rpcError } = await supabase.rpc("chat_respond_group_invitation", {
+        p_invitation_id: invitationId,
+        p_accept: accept
+      });
+      if (rpcError) throw rpcError;
+    }, accept ? "You joined the group." : "Group invitation declined.");
+  }
+
+  async function cancelGroupInvitation(invitationId: string) {
+    await perform(`cancel-group-invitation:${invitationId}`, async () => {
+      const { error: rpcError } = await supabase.rpc("chat_cancel_group_invitation", {
+        p_invitation_id: invitationId
+      });
+      if (rpcError) throw rpcError;
+    }, "Group invitation cancelled.");
+  }
+
+  function avatarExtension(file: File) {
+    return file.type === "image/jpeg" ? "jpg" : file.type === "image/png" ? "png" : "webp";
+  }
+
+  async function uploadProfileAvatar(file: File) {
+    if (!profile) {
+      setError("Create your community profile before uploading an avatar.");
+      return;
+    }
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      setError("Choose a JPG, PNG, or WebP image no larger than 5 MB.");
+      return;
+    }
+    const nextPath = `profiles/${userId}/${crypto.randomUUID()}.${avatarExtension(file)}`;
+    await perform("profile-avatar", async () => {
+      const { error: uploadError } = await supabase.storage.from("vendrith-chat-avatars").upload(nextPath, file, {
+        contentType: file.type, cacheControl: "3600", upsert: false
+      });
+      if (uploadError) throw uploadError;
+      const { error: updateError } = await supabase.rpc("chat_set_profile_avatar", { p_avatar_path: nextPath });
+      if (updateError) {
+        await supabase.storage.from("vendrith-chat-avatars").remove([nextPath]);
+        throw updateError;
+      }
+      if (profile.avatar_path) {
+        const { error: removeError } = await supabase.storage.from("vendrith-chat-avatars").remove([profile.avatar_path]);
+        if (removeError) throw new Error(`Avatar updated, but the previous image could not be deleted: ${removeError.message}`);
+      }
+    }, "Profile avatar updated.");
+  }
+
+  async function removeProfileAvatar() {
+    if (!profile?.avatar_path) return;
+    await perform("remove-profile-avatar", async () => {
+      const { error: updateError } = await supabase.rpc("chat_set_profile_avatar", { p_avatar_path: null });
+      if (updateError) throw updateError;
+      const { error: removeError } = await supabase.storage.from("vendrith-chat-avatars").remove([profile.avatar_path!]);
+      if (removeError) throw removeError;
+    }, "Profile avatar removed.");
+  }
+
+  async function uploadGroupAvatar(group: GroupConversation, file: File) {
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      setError("Choose a JPG, PNG, or WebP image no larger than 5 MB.");
+      return;
+    }
+    const nextPath = `groups/${group.id}/${userId}/${crypto.randomUUID()}.${avatarExtension(file)}`;
+    await perform(`group-avatar:${group.id}`, async () => {
+      const { error: uploadError } = await supabase.storage.from("vendrith-chat-avatars").upload(nextPath, file, {
+        contentType: file.type, cacheControl: "3600", upsert: false
+      });
+      if (uploadError) throw uploadError;
+      const { error: updateError } = await supabase.rpc("chat_update_group_metadata", {
+        p_conversation_id: group.id, p_title: group.title,
+        p_description: group.description, p_avatar_url: nextPath
+      });
+      if (updateError) {
+        await supabase.storage.from("vendrith-chat-avatars").remove([nextPath]);
+        throw updateError;
+      }
+      if (group.avatar_path) {
+        const { error: removeError } = await supabase.storage.from("vendrith-chat-avatars").remove([group.avatar_path]);
+        if (removeError) throw new Error(`Avatar updated, but the previous image could not be deleted: ${removeError.message}`);
+      }
+    }, "Group avatar updated.");
+  }
+
+  async function removeGroupAvatar(group: GroupConversation) {
+    if (!group.avatar_path && !group.avatar_url) return;
+    await perform(`remove-group-avatar:${group.id}`, async () => {
+      const { error: updateError } = await supabase.rpc("chat_update_group_metadata", {
+        p_conversation_id: group.id, p_title: group.title,
+        p_description: group.description, p_avatar_url: null
+      });
+      if (updateError) throw updateError;
+      if (group.avatar_path) {
+        const { error: removeError } = await supabase.storage.from("vendrith-chat-avatars").remove([group.avatar_path]);
+        if (removeError) throw removeError;
+      }
+    }, "Group avatar removed.");
   }
 
   const friendIds = new Set(friends.map((friend) => friend.friend_user_id));
@@ -362,6 +499,7 @@ export default function CommunityClient({ userId }: { userId: string }) {
                     <div className="community-person-actions">
                       {isFriend ? <button type="button" onClick={() => void startConversation(player.user_id)} disabled={Boolean(busy)}>Message</button>
                         : isBlocked ? <span className="community-muted">Blocked</span>
+                        : !player.accepts_friend_requests ? <span className="community-muted">Not accepting requests</span>
                         : request ? <span className="community-muted">{request.direction === "incoming" ? "Request received" : "Request sent"}</span>
                         : <button type="button" onClick={() => void perform(`request:${player.user_id}`, async () => { const { error: rpcError } = await supabase.rpc("chat_send_friend_request", { p_recipient_id: player.user_id }); if (rpcError) throw rpcError; }, "Friend request sent.")} disabled={Boolean(busy)}>Add friend</button>}
                       {!isBlocked && <button className="community-subtle-button" type="button" onClick={() => void perform(`block:${player.user_id}`, async () => { const { error: rpcError } = await supabase.rpc("chat_block_user", { p_other_user_id: player.user_id }); if (rpcError) throw rpcError; }, "Player blocked.")} disabled={Boolean(busy)}>Block</button>}
@@ -381,7 +519,7 @@ export default function CommunityClient({ userId }: { userId: string }) {
               {friends.map((friend) => {
                 const status = presenceByUser.get(friend.friend_user_id);
                 return <article className="community-person" key={friend.friend_user_id}>
-                  <div className="community-avatar">{friend.display_name.slice(0, 1).toUpperCase()}</div>
+                  {friendAvatarUrls[friend.friend_user_id] ? <img className="community-person-avatar" src={friendAvatarUrls[friend.friend_user_id]} alt="" /> : <div className="community-avatar">{friend.display_name.slice(0, 1).toUpperCase()}</div>}
                   <div className="community-person-copy"><strong>{friend.display_name}</strong><span>@{friend.username} · <i className={status?.is_online ? "presence-online" : "presence-offline"} /> {status?.is_online ? "Online" : "Offline"}</span></div>
                   <div className="community-person-actions">
                     <button type="button" onClick={() => void startConversation(friend.friend_user_id)} disabled={Boolean(busy)}>Message</button>
@@ -439,6 +577,19 @@ export default function CommunityClient({ userId }: { userId: string }) {
         {tab === "groups" && (
           <>
             <div className="community-section-title"><div><h2>Group conversations</h2><p>Create a group with a friend and manage its member roles.</p></div></div>
+            <section className="community-group-invitations" aria-label="Group invitations">
+              <h3>Group invitations</h3>
+              {groupInvitations.map((invitation) => <article className="community-invitation" key={invitation.invitation_id}>
+                <div><strong>{invitation.group_title}</strong><span>{invitation.direction === "incoming" ? `Invited by ${invitation.inviter_display_name} (@${invitation.inviter_username})` : `Invitation sent to ${invitation.invitee_display_name} (@${invitation.invitee_username})`}</span></div>
+                <div className="community-person-actions">
+                  {invitation.direction === "incoming" ? <>
+                    <button type="button" onClick={() => void respondToGroupInvitation(invitation.invitation_id, true)} disabled={Boolean(busy)}>Accept</button>
+                    <button className="community-subtle-button" type="button" onClick={() => void respondToGroupInvitation(invitation.invitation_id, false)} disabled={Boolean(busy)}>Decline</button>
+                  </> : <button className="community-subtle-button" type="button" onClick={() => void cancelGroupInvitation(invitation.invitation_id)} disabled={Boolean(busy)}>Cancel</button>}
+                </div>
+              </article>)}
+              {groupInvitations.length === 0 && <p className="community-empty">No pending group invitations.</p>}
+            </section>
             <form className="community-search community-group-create" onSubmit={createGroup}>
               <input value={groupTitle} onChange={(event) => setGroupTitle(event.target.value)} maxLength={60} placeholder="Group name…" aria-label="Group name" required />
               <select value={groupMemberId} onChange={(event) => setGroupMemberId(event.target.value)} aria-label="Choose first group member" required>
@@ -453,9 +604,9 @@ export default function CommunityClient({ userId }: { userId: string }) {
                 const canManage = myRole === "owner" || myRole === "admin";
                 const canModerate = canManage || myRole === "moderator";
                 return <article className="community-group-card" key={group.id}>
-                  <div className="community-group-heading"><div><strong>{group.title}</strong><span>{group.members.length} members · Your role: {myRole}{group.closed_at ? " · Closed" : ""}</span>{group.description && <p>{group.description}</p>}</div><div>{(myRole === "owner" || myRole === "admin") && !group.closed_at && <button className="community-subtle-button" type="button" onClick={() => void editGroupMetadata(group)} disabled={Boolean(busy)}>Edit details</button>}{myRole === "owner" && !group.closed_at && <button className="community-danger-button" type="button" onClick={() => { if (window.confirm("Close this group for everyone? Members will keep read access, but new messages will be blocked.")) void perform(`close-group:${group.id}`, async () => { const { error: rpcError } = await supabase.rpc("chat_close_group", { p_conversation_id: group.id }); if (rpcError) throw rpcError; }, "Group closed. Members retain read access."); }} disabled={Boolean(busy)}>Close group</button>}<button className="community-subtle-button" type="button" onClick={() => void perform(`leave-group:${group.id}`, async () => { const { error: rpcError } = await supabase.rpc("chat_leave_group", { p_conversation_id: group.id }); if (rpcError) throw rpcError; }, "You left the group.")} disabled={Boolean(busy)}>Leave group</button></div></div>
+                  <div className="community-group-heading"><div className="community-group-identity">{group.avatar_display_url ? <img className="community-group-avatar" src={group.avatar_display_url} alt={`${group.title} avatar`} /> : <div className="community-group-avatar community-group-avatar-fallback">{group.title.slice(0, 1).toUpperCase()}</div>}<div><strong>{group.title}</strong><span>{group.members.length} members · Your role: {myRole}{group.closed_at ? " · Closed" : ""}</span>{group.description && <p>{group.description}</p>}</div></div><div>{(myRole === "owner" || myRole === "admin") && !group.closed_at && <><button className="community-subtle-button" type="button" onClick={() => void editGroupMetadata(group)} disabled={Boolean(busy)}>Edit details</button><label className="community-subtle-button community-file-button">Change avatar<input type="file" accept="image/jpeg,image/png,image/webp" disabled={Boolean(busy)} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void uploadGroupAvatar(group, file); }} /></label>{(group.avatar_path || group.avatar_url) && <button className="community-subtle-button" type="button" onClick={() => void removeGroupAvatar(group)} disabled={Boolean(busy)}>Remove avatar</button>}</>}{myRole === "owner" && !group.closed_at && <button className="community-danger-button" type="button" onClick={() => { if (window.confirm("Close this group for everyone? Members will keep read access, but new messages will be blocked.")) void perform(`close-group:${group.id}`, async () => { const { error: rpcError } = await supabase.rpc("chat_close_group", { p_conversation_id: group.id }); if (rpcError) throw rpcError; }, "Group closed. Members retain read access."); }} disabled={Boolean(busy)}>Close group</button>}<button className="community-subtle-button" type="button" onClick={() => void perform(`leave-group:${group.id}`, async () => { const { error: rpcError } = await supabase.rpc("chat_leave_group", { p_conversation_id: group.id }); if (rpcError) throw rpcError; }, "You left the group.")} disabled={Boolean(busy)}>Leave group</button></div></div>
                   {group.members.map((member) => <div className="community-group-member" key={member.user_id}>
-                    <span>{member.display_name} {member.username && <small>@{member.username}</small>}</span>
+                    <span className="community-member-identity">{friendAvatarUrls[member.user_id] ? <img className="community-member-avatar" src={friendAvatarUrls[member.user_id]} alt="" /> : <span className="community-member-avatar community-group-avatar-fallback">{member.display_name.slice(0, 1).toUpperCase()}</span>}<span>{member.display_name} {member.username && <small>@{member.username}</small>}</span></span>
                     <strong>{member.role}</strong>
                     {member.user_id !== userId && <div className="community-person-actions">
                       {myRole === "owner" && <button className="community-subtle-button" type="button" onClick={() => void transferGroupOwnership(group.id, member.user_id)} disabled={Boolean(busy)}>Transfer ownership</button>}{myRole === "owner" && (["admin", "moderator", "member"] as const).filter((role) => role !== member.role).map((role) => <button className="community-subtle-button" key={role} type="button" onClick={() => void perform(`role:${group.id}:${member.user_id}`, async () => { const { error: rpcError } = await supabase.rpc("chat_set_group_member_role", { p_conversation_id: group.id, p_member_id: member.user_id, p_role: role }); if (rpcError) throw rpcError; }, `Member role changed to ${role}.`)} disabled={Boolean(busy)}>Make {role}</button>)}
@@ -468,7 +619,7 @@ export default function CommunityClient({ userId }: { userId: string }) {
                       <option value="">Add a friend…</option>
                       {friends.filter((friend) => !group.members.some((member) => member.user_id === friend.friend_user_id)).map((friend) => <option key={friend.friend_user_id} value={friend.friend_user_id}>{friend.display_name}</option>)}
                     </select>
-                    <button type="button" onClick={() => void addGroupMember(group.id)} disabled={Boolean(busy) || !groupMemberId}>Add member</button>
+                    <button type="button" onClick={() => void inviteGroupMember(group.id)} disabled={Boolean(busy) || !groupMemberId}>Invite friend</button>
                   </div>}
                   {canModerate && <div className="community-group-review">
                     <button className="community-subtle-button" type="button" onClick={() => void loadGroupReports(group.id)} disabled={Boolean(busy)}>Review reports</button><button className="community-subtle-button" type="button" onClick={() => void loadModerationHistory(group.id)} disabled={Boolean(busy)}>Audit history</button>
@@ -493,10 +644,15 @@ export default function CommunityClient({ userId }: { userId: string }) {
         {tab === "profile" && (
           <>
             <div className="community-section-title"><div><h2>Your community profile</h2><p>This profile is separate from your sign-in email and is used for player discovery.</p></div></div>
+            <div className="community-profile-avatar-row">
+              {profileAvatarUrl ? <img className="community-profile-avatar" src={profileAvatarUrl} alt="Your profile avatar" /> : <div className="community-profile-avatar community-group-avatar-fallback">{(displayName || username || "V").slice(0, 1).toUpperCase()}</div>}
+              <div><strong>Profile avatar</strong><p>Private image, visible only to you and accepted friends. JPG, PNG, or WebP up to 5 MB.</p><label className="community-subtle-button community-file-button">Upload avatar<input type="file" accept="image/jpeg,image/png,image/webp" disabled={Boolean(busy) || !profile} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void uploadProfileAvatar(file); }} /></label>{profile?.avatar_path && <button className="community-subtle-button" type="button" onClick={() => void removeProfileAvatar()} disabled={Boolean(busy)}>Remove avatar</button>}</div>
+            </div>
             <form className="community-profile-form" onSubmit={saveProfile}>
               <label>Username<input value={username} onChange={(event) => setUsername(event.target.value)} minLength={3} maxLength={20} pattern="[A-Za-z0-9_]+" required placeholder="your_username" /></label>
               <label>Display name<input value={displayName} onChange={(event) => setDisplayName(event.target.value)} minLength={1} maxLength={32} required placeholder="Your display name" /></label>
               <label className="community-toggle"><input type="checkbox" checked={discoverable} onChange={(event) => setDiscoverable(event.target.checked)} /> Allow other players to find me</label>
+              <label className="community-toggle"><input type="checkbox" checked={allowFriendRequests} onChange={(event) => setAllowFriendRequests(event.target.checked)} /> Accept incoming friend requests</label>
               <label className="community-toggle"><input type="checkbox" checked={showOnline} onChange={(event) => setShowOnline(event.target.checked)} /> Show my online status to friends</label>
               <label className="community-toggle"><input type="checkbox" checked={showLastSeen} onChange={(event) => setShowLastSeen(event.target.checked)} /> Show my last seen time to friends</label>
               <button type="submit" disabled={Boolean(busy) || !username.trim() || !displayName.trim()}>{busy === "profile" ? "Saving…" : profile ? "Save profile" : "Create profile"}</button>

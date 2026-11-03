@@ -98,18 +98,21 @@
 - [ ] Phase 9: multi-account event delivery, missed-event recovery, privacy, and disconnect/reconnect acceptance.
 
 ## Phase 6 — Social & Community
-**Status:** Core social graph, profile privacy, groups, moderation, ownership transfer, group closure, and audit UI are implemented; invitation flow, avatars, and deletion policy remain.
-- [x] Player discovery/search through rate-limited RPC using public username/display name only; email addresses are not exposed.
-- [x] Friend request creation, incoming/outgoing lists, accept, reject, and cancel.
+**Status:** Social graph, privacy controls, consent-based group invitations, private profile/group avatars, moderation, ownership transfer, and group lifecycle/deletion policy are implemented. Multi-account acceptance and privacy verification remain deferred to Phase 9.
+- [x] Player discovery/search through rate-limited RPC using public username/display name and request-acceptance state only; email addresses are not exposed.
+- [x] Friend request creation, incoming/outgoing lists, accept, reject, cancel, and recipient-controlled incoming request permission.
 - [x] Friend list, remove friend, and relationship state synchronization.
 - [x] Block/unblock controls integrated with server-side relationship rules for discovery, requests, and new direct-message initiation.
-- [x] Discoverability and presence privacy controls (online / last seen). Friend-request permissions remain open.
-- [x] Group creation with friend selection, leave, add member, and member removal controls; invitations and join flow remain open.
+- [x] Discoverability, incoming friend-request permission, and presence privacy controls (online / last seen).
+- [x] Group creation with friend selection, leave, member removal, and consent-based invitation/join/decline/cancel flow. Legacy direct-add RPC is disabled; a player joins only after accepting a pending invitation.
 - [x] Group role management controls for owner/admin/moderator/member, backed by server-side RPC permissions.
 - [x] Admin/moderator management controls and owner-initiated ownership transfer; [x] role-restricted audit-history presentation.
-- [x] Group rename/description, owner transfer, and owner-controlled close; [ ] avatar upload and deletion policy.
+- [x] Group rename/description, owner transfer, owner-controlled close, and private group avatar upload/removal. Profile avatars are private and visible to self/accepted friends; group avatars are visible only to current group members.
 - [x] Backend group report workflow and append-only moderation event table.
 - [x] Community moderation report submission, report review, dismiss/member-removal controls, and role-restricted audit-history presentation.
+- [x] Group invitation lifecycle: pending invitations are cancelled when a group closes, the inviter leaves/is removed, or the inviter/invitee friendship ends. Acceptance revalidates membership, friendship, block state, group status, and capacity.
+- [x] Avatar upload restrictions: private bucket, JPG/PNG/WebP only, 5 MiB maximum, random object names, owner/friend or group-member read access, and explicit owner/admin deletion.
+- [x] Deletion policy: groups are soft-closed rather than hard-deleted, preserving shared message history and moderation evidence. Profile/group avatar objects can be explicitly removed by their authorized owner/admin.
 
 ## Phase 7 — Media & Advanced Features
 **Status:** Notifications, reactions, replies, message edit/delete, inbox, private media/storage, and pinned messages have implementation code; accessibility and localization remain. Final verification is deferred.
@@ -264,3 +267,16 @@ Only after Phases 1–8 implementation work is complete:
 - [x] Added shared browser online/visibility recovery lifecycle for chat, community, and notification inbox; presence heartbeat is refreshed after resume and every 45 seconds.
 - [ ] Realtime Presence channels are intentionally not enabled: the current friend-scoped RPC/heartbeat design preserves the existing privacy boundary without opening channel-level presence authorization. Presence freshness remains approximate (90-second expiry).
 - [ ] No feature tests, E2E, browser, or manual QA were run; final acceptance remains Phase 9.
+
+
+### Phase 6 implementation update — 2026-11-04
+- [x] Migration 20261103184107_phase6_group_invites_and_avatars applied to the isolated Non-Production project and recorded in migration history.
+- [x] Added private chat_group_invitations storage with no direct table grants; all access is through participant-scoped authenticated RPCs.
+- [x] Group invitations require a current group role of owner/admin/moderator and an accepted friendship with the invitee. Accept rechecks group state, inviter membership, friendship, block relationships, and the 100-member cap.
+- [x] Invitations notify the invitee and inviter; pending invitations are cancelled on group close, inviter exit/removal, or friendship deletion. The old direct-add RPC is disabled so new members must accept.
+- [x] Added private vendrith-chat-avatars bucket (5 MiB; JPG/PNG/WebP), self/friend profile access, group-member access, owner/admin group upload/removal, profile upload/removal, and signed-URL rendering.
+- [x] Friend avatars are returned only for the current user's accepted friends and are rendered in the Friends list and group member rows when the relationship allows access.
+- [x] Group hard deletion is intentionally unsupported: owner close preserves member read access and shared history. Avatar objects have explicit removal controls and Storage delete policies.
+- [ ] No feature, E2E, browser, or manual QA was run; all multi-account and storage privacy acceptance remains Phase 9.
+
+- [x] Added recipient-controlled friend-request permission. Discovery results show when a player is not accepting requests, and the server rejects requests while disabled.

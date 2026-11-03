@@ -164,3 +164,17 @@ The current project execution pass prioritizes implementing all roadmap features
 - A shared browser recovery helper reconciles persisted state after `online` and visible-tab resume. Supabase channel status callbacks report failures and reconcile after a successful rejoin.
 - Presence continues to use the existing friend-scoped RPC and 45-second heartbeat with 90-second stale expiry. It is intentionally approximate and is not a global Realtime Presence channel.
 - No unit, E2E, browser, or manual feature QA was run. All acceptance remains deferred to Phase 9.
+
+
+### Phase 6 social invitations and avatar storage — 2026-11-04
+
+- Group invitations live in public.chat_group_invitations, with RLS enabled and no direct anon/authenticated table privileges. Participant-scoped RPCs are the only access path.
+- Invitation creation is limited to group owner/admin/moderator and requires an accepted friendship. Acceptance revalidates the inviter's group membership, current friendship, block conflicts with every group member, group-open state, and member capacity. Group membership is inserted only after explicit acceptance.
+- Pending invitations are cancelled when a group closes, the inviter leaves/is removed, or the inviter/invitee friendship is deleted. The legacy direct-add RPC is revoked; close is serialized against invitation acceptance/member addition.
+- Avatar objects use the private vendrith-chat-avatars bucket with a 5 MiB limit and JPG/PNG/WebP allow-list. Profile objects are stored under profiles/<user-id>/... and are readable only by the owner or accepted friends. Group objects are stored under groups/<conversation-id>/<uploader-id>/... and are readable only by current group members.
+- Uploads use random immutable object names (no upsert). Metadata RPCs validate that the object exists and that its path belongs to the caller/profile or group. Replacement clears the metadata pointer before old-object removal; avatar deletion is explicit.
+- Groups are not hard-deleted in Phase 6. The owner can close a group; members retain read access to shared history and moderation evidence. Account-level retention/export/deletion remains governed by Phase 8.
+- chat_list_friend_avatar_paths returns only the authenticated user's accepted-friend avatar paths; clients create short-lived signed URLs after Storage RLS authorization.
+- The invitation table's RLS-enabled/no-policy advisor notice is intentional: direct table access is revoked and RPCs run in the private schema.
+
+- Friend-request acceptance is controlled by chat_profiles.allow_friend_requests. The discovery RPC returns only a boolean acceptance state (never contact data), the UI disables the request action when false, and the send RPC enforces the preference server-side.
