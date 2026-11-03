@@ -210,10 +210,18 @@ Only after Phases 1–8 implementation work is complete:
 - [x] Added `docs/DATA-LIFECYCLE.md` with Chat data inventory, proposed retention schedule, export scope, and a staged account-deletion design.
 - [x] Added `docs/operations/BACKUP-RESTORE-RUNBOOK.md` for the Free-plan Non-Production project's manual database and separate Storage backup/restore process.
 - [x] Product decision approved: retain authored messages in shared conversations and render the author as “Deleted account”; keep only an internal tombstone identity and remove public profile exposure.
-- [ ] Implement the idempotent deletion workflow, including group ownership transfer, moderation/legal-hold handling, Storage API cleanup, Auth user deletion, and export workflow.
-- [ ] No automatic retention job, account deletion job, or backup schedule was enabled; no data was deleted or restored.
+- [x] Implemented Non-Production deletion workflow: recent reauthentication, confirmation, durable job state, group-owner guard, cross-app data guard, Storage API cleanup, pseudonymous message retention, Chat membership cleanup, and Auth deletion.
+- [ ] Exercise the workflow using a disposable Non-Production account with no World of Vendrith data; implement a formal legal-hold process and personal-data export before any Production rollout.
+- [x] A manual, authenticated account-deletion Edge Function is deployed to Non-Production; no automatic retention job or backup schedule was enabled. No data was deleted or restored.
 
 
 ### Account-deletion policy decision — 2026-11-03
 - [x] Approved Option A: preserve messages in other members’ conversation history and replace the author presentation with “Deleted account”.
 - [ ] Implement the tombstone/profile contract and server-side deletion orchestration. This approval is a product-policy decision only; no account has been deleted and no deletion endpoint is enabled.
+
+
+### Account-deletion implementation — 2026-11-03
+- [x] Applied migrations for deleted-account tombstones, private deletion-job tracking, and preservation of shared messages/conversations/moderation evidence.
+- [x] Deployed `delete-chat-account` Edge Function (JWT verification enabled) and added the account settings confirmation flow.
+- [x] Deletion blocks if the user owns a group or any known World of Vendrith/editor/runtime user or owner rows, preventing cross-app data loss.
+- [ ] Disposable-account end-to-end verification and formal legal-hold/export workflows remain outstanding. No user account has been deleted.

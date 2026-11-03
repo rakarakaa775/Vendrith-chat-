@@ -60,18 +60,18 @@ A safe deletion workflow must be a server-side job using Supabase Admin credenti
 Required sequence:
 
 1. Reauthenticate the requester and require explicit confirmation. Explain what is deleted, what may remain in shared conversations, and any legally required retention.
-2. Create an idempotent deletion job and immediately prevent new sign-ins/refreshes for the account. Account deletion must not rely on a client-side delete of `auth.users`.
+2. Create an idempotent deletion job, revoke refresh-token sessions, and perform a cross-app preflight. If the Auth UUID owns any World of Vendrith/editor/runtime records, stop without changing data. Account deletion must not rely on a client-side delete of `auth.users`.
 3. Enumerate every attachment object uploaded by the account. Delete the object bytes through the Supabase Storage API, then delete metadata. Handle retries and partial failures.
 4. Remove account-only data: profile, presence, notification preferences, notifications, blocks, friend requests, friendship edges, and reactions authored by the account.
-5. Resolve memberships and authored messages according to the approved shared-content policy below. The current schema does not provide a safe automatic cascade from Auth deletion for these identifiers.
-6. Delete the Auth user through the Supabase Admin API only after owned Storage objects have been removed. Verify the Auth user is gone and no account-only rows or Storage objects remain.
+5. Remove the deleted account’s Chat memberships, reactions, and pins, but preserve messages, conversation rows, and moderation evidence under stable pseudonymous UUIDs. Auth foreign keys that would cascade-delete shared history are removed by dedicated migrations.
+6. Delete the Auth user through the Supabase Admin API only after Chat cleanup and Storage removal. Known non-Chat Auth references must be zero before this step.
 7. Notify the requester, retain a minimal deletion receipt without message content, and retry failed cleanup steps safely.
 
 **Approved product decision (2026-11-03): Option A.** Messages authored by a deleted account remain in shared conversations and display the generic author label **“Deleted account”**. The original username, display name, avatar, email, and other public profile fields must no longer be returned by conversation-profile RPCs. Keep the stable sender UUID only as an internal tombstone key so message ownership, reply references, reactions, moderation evidence, and conversation history remain coherent. Do not expose that UUID in the UI or public directory.
 
 Implementation must preserve message bodies and timestamps for shared history while removing account-only social edges, presence, notifications, preferences, and owned attachment objects. A tombstoned profile must be excluded from search, friend lists, requests, and online presence. The deletion job must be idempotent and retryable.
 
-Still unresolved before full deletion-job activation: group ownership transfer (transfer to an eligible existing admin/member or block deletion until transferred), open moderation reports/legal holds (retain only minimum required pseudonymous evidence), and the final retention/purge timing. Until those workflows exist, the product must not advertise account deletion as fully available; any operator-assisted deletion remains restricted to Non-Production.
+Deletion safeguards now implemented for Non-Production: group owners are blocked until ownership is transferred; a preflight checks known World of Vendrith/editor/runtime owner and user references (including legacy tables without Auth foreign keys) and blocks deletion if any exist; moderation reports and moderation-event actors are retained under stable pseudonymous UUIDs; and the single private Chat attachment bucket is cleaned through the Storage API. No game/editor records are modified. A separate formal legal-hold workflow is not present, so Production activation remains blocked pending legal/retention review. Existing access JWTs can remain valid until expiry; refresh sessions are revoked and Chat memberships are removed during cleanup.
 
 ## 5. Deletion safety rules
 
@@ -81,3 +81,11 @@ Still unresolved before full deletion-job activation: group ownership transfer (
 - Every cleanup operation must be scoped to one verified Auth UUID, idempotent, auditable, and retryable.
 - Backups may contain records that were deleted after the backup was taken; restore procedures must include a post-restore deletion reconciliation.
 - Keep message bodies, attachment contents, access tokens, and credentials out of logs.
+
+
+### Non-Production implementation status — 2026-11-03
+- [x] Added a service-role-only deletion job table with retry status and attempt tracking.
+- [x] Deployed the `delete-chat-account` Edge Function with JWT verification, recent-authentication check, exact confirmation phrase, refresh-session revocation, Storage API cleanup, Chat-only data cleanup, group-owner blocking, and cross-app World of Vendrith data blocking.
+- [x] Removed Auth foreign keys that could cascade-delete shared history or erase moderation evidence; conversation-profile RPC resolves message senders after membership removal.
+- [x] Added account deletion controls to Account & Sessions settings. The browser only invokes the Edge Function; service-role credentials remain server-side.
+- [ ] No account deletion has been executed. The function has not been exercised with a real account, and the UI change is local/unpushed. Production remains out of scope.

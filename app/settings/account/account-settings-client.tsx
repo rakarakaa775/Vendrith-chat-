@@ -9,6 +9,8 @@ export default function AccountSettingsClient() {
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [deletionPassword, setDeletionPassword] = useState("");
+  const [deletionConfirmation, setDeletionConfirmation] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("Loading account security details…");
@@ -41,6 +43,47 @@ export default function AccountSettingsClient() {
     finally { setBusy(false); }
   }
 
+  async function deleteAccount() {
+    if (busy) return;
+    if (deletionConfirmation !== "DELETE MY VENDRITH ACCOUNT") {
+      setError("Type DELETE MY VENDRITH ACCOUNT exactly to confirm.");
+      return;
+    }
+    if (!deletionPassword) { setError("Enter your current password to reauthenticate."); return; }
+    if (!window.confirm("Permanently delete this Vendrith Chat account? Your messages remain visible to other participants as Deleted account. Your uploaded attachments, profile, friends, and sessions will be removed. This cannot be undone.")) return;
+
+    setBusy(true); setError(""); setNotice("Reauthenticating and preparing account deletion…");
+    try {
+      const { error: reauthError } = await supabase.auth.signInWithPassword({ email, password: deletionPassword });
+      if (reauthError) throw new Error("Reauthentication failed. Check your current password.");
+      const { data, error: invokeError } = await supabase.functions.invoke("delete-chat-account", {
+        body: { confirmation: "DELETE MY VENDRITH ACCOUNT" },
+      });
+      if (invokeError) {
+        let message = invokeError.message;
+        if (invokeError.context instanceof Response) {
+          const payload = await invokeError.context.json().catch(() => null);
+          if (typeof payload?.error === "string") {
+            const messages: Record<string, string> = {
+              transfer_group_ownership_before_deletion: "Transfer ownership of every group you own before deleting this account.",
+              shared_auth_identity_has_world_data: "This Auth account also owns World of Vendrith data. Deletion is blocked to protect that data; Chat and World accounts must be separated first.",
+              recent_sign_in_required: "Sign in again with your password, then retry account deletion.",
+              storage_remove_failed: "An uploaded file could not be removed. Your account was not fully deleted; retry after the storage issue is resolved.",
+            };
+            message = messages[payload.error] ?? payload.error;
+          }
+        }
+        throw new Error(message);
+      }
+      if (data?.status !== "completed") throw new Error("Deletion did not reach its completed state. Contact support before retrying.");
+      await supabase.auth.signOut({ scope: "local" });
+      window.location.assign("/?account-deleted=1");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not complete account deletion.");
+      setNotice("Account deletion did not complete. If the server reports a retryable failure, try again after resolving the reported issue.");
+    } finally { setBusy(false); }
+  }
+
   async function signOutOtherSessions() {
     if (busy) return;
     if (!window.confirm("Sign out every other session for this account? This current session will remain signed in.")) return;
@@ -67,6 +110,14 @@ export default function AccountSettingsClient() {
         <label>Confirm new password<input type="password" autoComplete="new-password" minLength={12} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required /></label>
         <button type="submit" disabled={busy || !password || !confirmPassword}>{busy ? "Saving…" : "Update password"}</button>
       </form>
+    </section>
+    <section className="account-settings-card">
+      <h2>Delete Vendrith Chat account</h2>
+      <p>This permanently removes your Chat account, public profile, friendships, notifications, presence, and uploaded attachments. Messages already sent remain in other participants’ conversations and show the author as <strong>Deleted account</strong>.</p>
+      <p className="community-profile-note">For security, deletion requires your current password and a recent sign-in. If you own a group, transfer ownership before continuing. This action cannot be undone.</p>
+      <label>Current password<input type="password" autoComplete="current-password" value={deletionPassword} onChange={(event) => setDeletionPassword(event.target.value)} /></label>
+      <label>Type DELETE MY VENDRITH ACCOUNT<input value={deletionConfirmation} onChange={(event) => setDeletionConfirmation(event.target.value)} autoComplete="off" /></label>
+      <button type="button" className="community-danger-button" disabled={busy || !deletionPassword || deletionConfirmation !== "DELETE MY VENDRITH ACCOUNT"} onClick={() => void deleteAccount()}>{busy ? "Deleting account…" : "Permanently delete account"}</button>
     </section>
     <footer className="community-status" role="status"><strong>{notice}</strong>{error && <p>{error}</p>}</footer>
   </main>;

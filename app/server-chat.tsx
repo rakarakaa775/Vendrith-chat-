@@ -86,10 +86,15 @@ export default function ServerChat({ userId, email }: { userId: string; email?: 
       if (conversationResult.error) throw conversationResult.error;
       if (memberResult.error) throw memberResult.error;
       if (messageResult.error) throw messageResult.error;
-      const members = ((memberResult.data ?? []) as { user_id: string; role: string }[]).map((member) => {
-        const profile = profiles.get(`${id}:${member.user_id}`);
-        return { ...member, username: profile?.username ?? "player", display_name: profile?.display_name ?? `Player ${member.user_id.slice(0, 8)}` };
-      });
+      const memberRoles = new Map(((memberResult.data ?? []) as { user_id: string; role: string }[])
+        .map((member) => [member.user_id, member.role]));
+      const conversationProfiles = (profileRows ?? []) as { conversation_id: string; user_id: string; username: string | null; display_name: string }[];
+      const members = conversationProfiles.filter((profile) => profile.conversation_id === id).map((profile) => ({
+        user_id: profile.user_id,
+        role: memberRoles.get(profile.user_id) ?? "former_member",
+        username: profile.username,
+        display_name: profile.display_name,
+      }));
       const other = members.find((member) => member.user_id !== userId);
       return {
         id: conversationResult.data.id,
@@ -459,7 +464,7 @@ export default function ServerChat({ userId, email }: { userId: string; email?: 
           return <article key={message.id} className={message.sender_id === userId ? "mine" : "theirs"}>
             {message.reply_to_message_id && <blockquote className="message-reply-context">{active.messages.find((item) => item.id === message.reply_to_message_id)?.body ?? "Original message"}</blockquote>}<p>{message.body}</p>
             <small>{message.edited_at ? "Edited · " : ""}{message.sender_id === userId ? "You" : active.members.find((member) => member.user_id === message.sender_id)?.display_name ?? "Other player"} · {new Date(message.created_at).toLocaleString()}</small>
-            <div className="message-action-row">{!message.is_deleted && <button type="button" className="message-reply-button" onClick={() => setReplyTo(message)}>Reply</button><button type="button" className="message-reply-button" onClick={() => void togglePinnedMessage(message.id)} disabled={busy}>{pinnedMessages.some((pin) => pin.message_id === message.id) ? "Unpin" : "Pin"}</button>}{message.sender_id === userId && !message.is_deleted && Date.now() - new Date(message.created_at).getTime() <= 15 * 60 * 1000 && <><button type="button" className="message-reply-button" onClick={() => void editMessage(message)} disabled={busy}>Edit</button><button type="button" className="message-reply-button" onClick={() => void deleteMessage(message)} disabled={busy}>Delete</button></>}</div><div className="message-reactions">{["👍","❤️","😂","😮","😢","🙏"].map((emoji) => {
+            <div className="message-action-row">{!message.is_deleted && <><button type="button" className="message-reply-button" onClick={() => setReplyTo(message)}>Reply</button><button type="button" className="message-reply-button" onClick={() => void togglePinnedMessage(message.id)} disabled={busy}>{pinnedMessages.some((pin) => pin.message_id === message.id) ? "Unpin" : "Pin"}</button></>}{message.sender_id === userId && !message.is_deleted && Date.now() - new Date(message.created_at).getTime() <= 15 * 60 * 1000 && <><button type="button" className="message-reply-button" onClick={() => void editMessage(message)} disabled={busy}>Edit</button><button type="button" className="message-reply-button" onClick={() => void deleteMessage(message)} disabled={busy}>Delete</button></>}</div><div className="message-reactions">{["👍","❤️","😂","😮","😢","🙏"].map((emoji) => {
               const matching = messageReactions.filter((reaction) => reaction.emoji === emoji);
               const selected = matching.some((reaction) => reaction.user_id === userId);
               return <button type="button" key={emoji} className={selected ? "selected" : ""} aria-label={`React with ${emoji}`} onClick={() => void toggleReaction(message.id, emoji)}>{emoji}{matching.length > 0 && <span>{matching.length}</span>}</button>;
