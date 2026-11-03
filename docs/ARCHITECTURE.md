@@ -90,7 +90,9 @@ Local preview data must never be represented as shared or server-persisted.
 
 ### Chat repository boundary
 
-Local preview and authenticated remote chat now share a domain-level message-command contract in `lib/chat-repository.mjs`. The local adapter delegates to the versioned browser store; the remote adapter delegates to authenticated Supabase message RPCs. This boundary intentionally does not own authorization: remote database RPCs remain authoritative. The first increment covers message sending and local message loading only. Conversation discovery, history pagination, realtime lifecycle, and the remaining domain operations are not yet consolidated and must be migrated incrementally without changing persistence semantics.
+Local preview and authenticated remote chat share a domain repository contract in `lib/chat-repository.mjs`. The local adapter delegates to the versioned browser store and remains explicitly local. The authenticated Supabase adapter owns transport/persistence access for conversation discovery, conversation/member/profile reads, recent and cursor-paginated history, unread counts, direct-conversation creation, message send/reply/edit/soft-delete, read receipts, per-member archive/restore, reactions, pinned messages, and realtime message subscriptions.
+
+The repository does not own authorization. Remote database RLS and authenticated RPCs remain authoritative; client-supplied IDs are resource locators only. Realtime is treated as an optimization: subscription status and cleanup are managed by the adapter, while persisted history remains the source of truth. The repository contract does not imply that local preview data is shared or server-persisted.
 
 ## 7. Messaging and realtime
 
@@ -128,7 +130,7 @@ Local preview and authenticated remote chat now share a domain-level message-com
 ## 10. Delivery stages
 
 1. Foundation and responsive shell — implemented.
-2. Local and server-backed Chat Engine — implemented; final acceptance deferred.
+2. Local and server-backed Chat Engine — repository consolidation implemented; final acceptance deferred.
 3. Authentication and canonical identity — main implementation exists; account/session settings and production identity handoff remain.
 4. Direct-message backend, RLS, and rate limits — implemented in Non-Production; migration-source reconciliation remains.
 5. Message realtime — implemented; broader conversation/social presence events remain.

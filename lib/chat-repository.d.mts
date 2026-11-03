@@ -1,20 +1,27 @@
 import type { ChatMessage } from "./chat-engine.mjs";
-export type SendMessageCommand = {
-  conversationId: string;
-  clientMessageId: string;
-  body: string;
-  replyToMessageId?: string | null;
-  createdAt?: string;
-};
+export type MessageCursor = { createdAt: string; id: string };
+export type SendMessageCommand = { conversationId: string; clientMessageId: string; body: string; replyToMessageId?: string | null; createdAt?: string };
 export type ChatRepository = {
   mode: "local" | "remote";
   sendMessage(input: SendMessageCommand): Promise<void>;
-  loadMessages?(conversationId: string): Promise<ChatMessage[]>;
+  loadMessages(conversationId: string): Promise<ChatMessage[]>;
+  loadConversations(options?: { userId?: string; archived?: boolean }): Promise<any[]>;
+  loadConversationProfiles(ids: string[]): Promise<any[]>;
+  loadConversation(id: string): Promise<any>;
+  loadMembers(id: string): Promise<any[]>;
+  loadRecentMessages(id: string, limit?: number): Promise<any[]>;
+  loadUnreadCounts(): Promise<any[]>;
+  loadOlderMessages(conversationId: string, cursor: MessageCursor | Record<string, string> | null, limit?: number): Promise<unknown>;
+  subscribeToMessages(ids: string[], handlers?: { onInsert?: (id: string, message: unknown) => void; onStatus?: (id: string, status: string, error?: Error) => void }): () => void;
+  createDirectConversation(otherUserId: string): Promise<string>;
+  markConversationRead(id: string): Promise<unknown>;
+  setConversationArchived(id: string, archived: boolean): Promise<unknown>;
+  editMessage(id: string, body: string): Promise<unknown>;
+  deleteMessage(id: string): Promise<unknown>;
+  toggleReaction(id: string, emoji: string): Promise<unknown>;
+  listReactions(id: string): Promise<unknown[]>;
+  togglePinnedMessage(id: string, pinned: boolean): Promise<unknown>;
+  listPinnedMessages(id: string): Promise<unknown[]>;
 };
-export function createLocalChatRepository(store: {
-  send(input: SendMessageCommand & { senderId: string; sender: string; mine: boolean }): { duplicate: boolean };
-  load(): Record<string, ChatMessage[]>;
-}, options?: { senderId?: string; sender?: string }): ChatRepository;
-export function createSupabaseChatRepository(client: {
-  rpc(name: string, args: Record<string, unknown>): PromiseLike<{ error: Error | null }>;
-}): ChatRepository;
+export function createLocalChatRepository(store: { send(input: SendMessageCommand & { senderId: string; sender: string; mine: boolean }): unknown; load(): Record<string, ChatMessage[]> }, options?: { senderId?: string; sender?: string }): ChatRepository;
+export function createSupabaseChatRepository(client: { rpc(name: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: Error | null }>; from(table: string): any; channel(name: string): any; removeChannel(channel: any): PromiseLike<unknown> }): ChatRepository;

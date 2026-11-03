@@ -43,14 +43,18 @@
 - [x] Environment placeholders and CI workflow.
 
 ## Phase 2 — Chat Engine
-**Status:** Core local and server-backed direct-message paths implemented; final validation deferred.
+**Status:** Implementation complete; final feature verification remains deferred to Phase 9.
 - [x] Local versioned Chat Engine adapter and message validation/idempotency behavior.
 - [x] Supabase-backed direct-message UI on authenticated main route.
 - [x] Conversation creation and message-send RPC integration.
-- [x] Server-backed history loading and bounded recent-message retrieval.
-- [x] Realtime message subscriptions across visible conversations, deduplication, and persisted history pagination.
-- [x] Cursor-based 50-message history pagination, member-scoped unread/read state, per-user archive/restore, and owner-controlled group closure.
-- [ ] Consolidate local preview and authenticated remote modes behind a stable domain interface.
+- [x] Server-backed conversation discovery, member/profile lookup, unread counts, and bounded recent-history retrieval behind the repository.
+- [x] Cursor-based 50-message history pagination behind the repository.
+- [x] Realtime message subscriptions across visible conversations, duplicate-safe reconciliation, status handling, and idempotent channel cleanup behind the repository.
+- [x] Message commands: send/reply, edit, soft-delete, and retry with the same idempotency key.
+- [x] Conversation lifecycle: mark read, unread counts, per-member archive/restore, and direct-conversation reopen through the authenticated server contract.
+- [x] Message reactions and pinned-message operations exposed through the remote repository.
+- [x] Local preview and authenticated remote mode separated behind a stable repository contract; local mode remains explicitly local and does not pretend to persist remotely.
+- [ ] Final behavior/security acceptance is deferred to Phase 9; no feature tests or QA were run in this implementation pass.
 
 ## Phase 3 — Authentication & Identity
 **Status:** Main authentication implementation exists; remaining product integration work is open.
@@ -146,10 +150,11 @@ Only after Phases 1–8 implementation work is complete:
 
 
 ### Chat Engine repository boundary — 2026-11-04
-- [x] Added a shared message-command repository contract for local preview and authenticated Supabase modes.
-- [x] Added local and Supabase adapters for `sendMessage`; local preview reads persisted messages through the same repository boundary, while the remote adapter delegates authorization and persistence to the existing authenticated RPCs.
-- [ ] Broaden the repository boundary to cover conversation discovery, history pagination, realtime lifecycle, and other domain operations before marking Phase 2 consolidation complete.
-- No unit, E2E, browser, manual, or QA tests were run; final verification remains deferred.
+- [x] Added a shared domain repository contract for local preview and authenticated Supabase modes.
+- [x] Added local and Supabase adapters for message sending/loading and remote conversation discovery, profile/member lookup, recent/older history, unread counts, direct-conversation creation, read receipts, archive/restore, edit/delete, reactions, pins, and realtime message subscription lifecycle.
+- [x] Authenticated main chat now uses the repository for conversation loading, message history, message commands, read/archive state, reactions, pins, and realtime message lifecycle. Database RLS and authenticated RPCs remain the authorization boundary.
+- [x] Realtime adapter owns channel registration, status callbacks, and idempotent unsubscribe/cleanup; persisted history remains the source of truth.
+- [ ] Final unit, integration, E2E, browser, manual, and QA verification remains deferred to Phase 9 by the implementation-first policy.
 
 ### Implementation update — 2026-11-03
 - [x] Added per-membership `last_read_at` state and authenticated RPCs `chat_mark_conversation_read` / `chat_list_unread_counts` in Non-Production.

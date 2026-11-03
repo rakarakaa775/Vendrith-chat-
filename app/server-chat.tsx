@@ -59,35 +59,24 @@ export default function ServerChat({ userId, email }: { userId: string; email?: 
   const [reactions, setReactions] = useState<Reaction[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [pinnedMessages, setPinnedMessages] = useState<PinnedMessage[]>([]);
+  const repository = createSupabaseChatRepository(createSupabaseBrowserClient());
 
   const loadConversations = useCallback(async () => {
-    const supabase = createSupabaseBrowserClient();
-    const { data: memberships, error: membershipError } = await supabase
-      .from("chat_members").select("conversation_id,archived_at").eq("user_id", userId);
-    if (membershipError) throw membershipError;
-    const visibleMemberships = (memberships ?? []).filter((row: { archived_at: string | null }) => showArchived ? Boolean(row.archived_at) : !row.archived_at);
+    const visibleMemberships = await repository.loadConversations({ userId, archived: showArchived });
     const membershipByConversation = new Map<string, string | null>(visibleMemberships.map((row: { conversation_id: string; archived_at: string | null }): [string, string | null] => [row.conversation_id, row.archived_at]));
     const ids: string[] = Array.from(new Set<string>(visibleMemberships.map((row: { conversation_id: string }) => row.conversation_id)));
     if (!ids.length) {
       setConversations([]); setActiveId(""); setStatus("No conversations yet. Start one using another test player's Auth UUID."); return;
     }
-    const { data: profileRows, error: profileError } = await supabase.rpc("chat_get_conversation_profiles", {
-      p_conversation_ids: ids
-    });
-    if (profileError) throw profileError;
+    const profileRows = await repository.loadConversationProfiles(ids);
     const profiles = new Map(((profileRows ?? []) as { conversation_id: string; user_id: string; username: string | null; display_name: string }[])
       .map((profile) => [`${profile.conversation_id}:${profile.user_id}`, profile]));
 
     const [rows, unreadResult] = await Promise.all([Promise.all(ids.map(async (id) => {
-      const [conversationResult, memberResult, messageResult] = await Promise.all([
-        supabase.from("chat_conversations").select("id,kind,title,created_at,closed_at").eq("id", id).single(),
-        supabase.from("chat_members").select("user_id,role").eq("conversation_id", id),
-        supabase.from("chat_messages").select("id,conversation_id,sender_id,client_message_id,body,created_at,reply_to_message_id,edited_at,is_deleted").eq("conversation_id", id).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(50)
+      const [conversation, memberRows, messageRows] = await Promise.all([
+        repository.loadConversation(id), repository.loadMembers(id), repository.loadRecentMessages(id, 50)
       ]);
-      if (conversationResult.error) throw conversationResult.error;
-      if (memberResult.error) throw memberResult.error;
-      if (messageResult.error) throw messageResult.error;
-      const memberRoles = new Map(((memberResult.data ?? []) as { user_id: string; role: string }[])
+      const memberRoles = new Map(((memberRows ?? []) as { user_id: string; role: string }[])
         .map((member) => [member.user_id, member.role]));
       const conversationProfiles = (profileRows ?? []) as { conversation_id: string; user_id: string; username: string | null; display_name: string }[];
       const members = conversationProfiles.filter((profile) => profile.conversation_id === id).map((profile) => ({
@@ -98,21 +87,20 @@ export default function ServerChat({ userId, email }: { userId: string; email?: 
       }));
       const other = members.find((member) => member.user_id !== userId);
       return {
-        id: conversationResult.data.id,
-        kind: conversationResult.data.kind as "direct" | "group",
-        title: conversationResult.data.title ?? null,
-        created_at: conversationResult.data.created_at,
+        id: conversation.id,
+        kind: conversation.kind as "direct" | "group",
+        title: conversation.title ?? null,
+        created_at: conversation.created_at,
         otherUserId: other?.user_id ?? "unknown",
         members,
-        messages: ((messageResult.data ?? []) as Message[]).reverse(),
+        messages: ((messageRows ?? []) as Message[]).reverse(),
         unreadCount: 0,
         archivedAt: membershipByConversation.get(id) ?? null,
-        closedAt: conversationResult.data.closed_at ?? null,
-        hasMore: (messageResult.data ?? []).length === 50
+        closedAt: conversation.closed_at ?? null,
+        hasMore: (messageRows ?? []).length === 50
       };
-    })), supabase.rpc("chat_list_unread_counts")]);
-    if (unreadResult.error) throw unreadResult.error;
-    const unreadByConversation = new Map(((unreadResult.data ?? []) as { conversation_id: string; unread_count: number }[]).map((row) => [row.conversation_id, Number(row.unread_count)]));
+    })), repository.loadUnreadCounts()]);
+    const unreadByConversation = new Map(((unreadResult ?? []) as { conversation_id: string; unread_count: number }[]).map((row) => [row.conversation_id, Number(row.unread_count)]));
     rows.forEach((row) => { row.unreadCount = unreadByConversation.get(row.id) ?? 0; });
     rows.sort((a, b) => (b.messages.at(-1)?.created_at ?? b.created_at).localeCompare(a.messages.at(-1)?.created_at ?? a.created_at));
     setConversations(rows);
@@ -144,15 +132,9 @@ export default function ServerChat({ userId, email }: { userId: string; email?: 
   // Reading is recorded server-side against the authenticated membership row.
   useEffect(() => {
     if (!activeId) return;
-    const supabase = createSupabaseBrowserClient();
     let cancelled = false;
-    void supabase.rpc("chat_mark_conversation_read", { p_conversation_id: activeId }).then((result: { error: { message: string } | null }) => {
-      const readError = result.error;
+    void repository.markConversationRead(activeId).then(() => {
       if (cancelled) return;
-      if (readError) {
-        setError(readError.message);
-        return;
-      }
       setConversations((current) => current.map((item) => item.id === activeId ? { ...item, unreadCount: 0 } : item));
     });
     return () => { cancelled = true; };
@@ -161,14 +143,9 @@ export default function ServerChat({ userId, email }: { userId: string; email?: 
   useEffect(() => {
     if (!activeId) { setReactions([]); return; }
     let cancelled = false;
-    void createSupabaseBrowserClient().from("chat_message_reactions")
-      .select("id,message_id,user_id,emoji")
-      .eq("conversation_id", activeId)
-      .then((result: { data: unknown[] | null; error: { message: string } | null }) => {
-        if (cancelled) return;
-        if (result.error) setError(result.error.message);
-        else setReactions((result.data ?? []) as Reaction[]);
-      });
+    void repository.listReactions(activeId).then((rows) => {
+      if (!cancelled) setReactions((rows ?? []) as Reaction[]);
+    }).catch((cause) => { if (!cancelled) setError(cause instanceof Error ? cause.message : "Could not load reactions."); });
     return () => { cancelled = true; };
   }, [activeId]);
 
@@ -176,14 +153,10 @@ export default function ServerChat({ userId, email }: { userId: string; email?: 
     if (!activeId) { setPinnedMessages([]); return; }
     let cancelled = false;
     async function loadPinnedMessages() {
-      const { data, error: pinError } = await createSupabaseBrowserClient()
-        .from("chat_message_pins")
-        .select("id,conversation_id,message_id,pinned_by,pinned_at,message:chat_messages!chat_message_pins_message_id_fkey(id,body,sender_id,created_at,is_deleted)")
-        .eq("conversation_id", activeId)
-        .order("pinned_at", { ascending: false });
-      if (cancelled) return;
-      if (pinError) setError(pinError.message);
-      else setPinnedMessages((data ?? []) as unknown as PinnedMessage[]);
+      try {
+        const rows = await repository.listPinnedMessages(activeId);
+        if (!cancelled) setPinnedMessages((rows ?? []) as unknown as PinnedMessage[]);
+      } catch (cause) { if (!cancelled) setError(cause instanceof Error ? cause.message : "Could not load pinned messages."); }
     }
     void loadPinnedMessages();
     return () => { cancelled = true; };
@@ -265,18 +238,8 @@ export default function ServerChat({ userId, email }: { userId: string; email?: 
     setBusy(true);
     setError("");
     try {
-      const { error: pinError } = await createSupabaseBrowserClient().rpc(
-        isPinned ? "chat_unpin_message" : "chat_pin_message",
-        { p_message_id: messageId }
-      );
-      if (pinError) throw pinError;
-      const { data, error: refreshError } = await createSupabaseBrowserClient()
-        .from("chat_message_pins")
-        .select("id,conversation_id,message_id,pinned_by,pinned_at,message:chat_messages!chat_message_pins_message_id_fkey(id,body,sender_id,created_at,is_deleted)")
-        .eq("conversation_id", active.id)
-        .order("pinned_at", { ascending: false });
-      if (refreshError) throw refreshError;
-      setPinnedMessages((data ?? []) as unknown as PinnedMessage[]);
+      await repository.togglePinnedMessage(messageId, !isPinned);
+      setPinnedMessages((await repository.listPinnedMessages(active.id)) as unknown as PinnedMessage[]);
       setStatus(isPinned ? "Message unpinned." : "Message pinned for everyone in this conversation.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not update pinned messages.");
@@ -286,30 +249,20 @@ export default function ServerChat({ userId, email }: { userId: string; email?: 
   }
 
   async function toggleReaction(messageId: string, emoji: string) {
-    const { error: reactionError } = await createSupabaseBrowserClient().rpc("chat_toggle_message_reaction", {
-      p_message_id: messageId, p_emoji: emoji
-    });
-    if (reactionError) { setError(reactionError.message); return; }
-    const { data, error: refreshError } = await createSupabaseBrowserClient().from("chat_message_reactions")
-      .select("id,message_id,user_id,emoji").eq("conversation_id", activeId);
-    if (refreshError) setError(refreshError.message);
-    else setReactions((data ?? []) as Reaction[]);
+    try {
+      await repository.toggleReaction(messageId, emoji);
+      setReactions((await repository.listReactions(activeId)) as Reaction[]);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not update reaction."); }
   }
 
-  // Subscribe to every visible conversation so the inbox preview and unread badges
-  // stay current even while another conversation is open.
+  // Repository owns channel creation, status handling, and idempotent cleanup.
   const conversationKey = conversations.map((conversation) => conversation.id).sort().join(",");
   useEffect(() => {
     if (!conversationKey) return;
-    const supabase = createSupabaseBrowserClient();
     const ids = conversationKey.split(",");
-    const channels = ids.map((conversationId) => supabase
-      .channel(`vendrith-chat:${userId}:${conversationId}`)
-      .on("postgres_changes", {
-        event: "INSERT", schema: "public", table: "chat_messages",
-        filter: `conversation_id=eq.${conversationId}`
-      }, (payload: { new: Message }) => {
-        const incoming = payload.new;
+    const unsubscribe = repository.subscribeToMessages(ids, {
+      onInsert: (conversationId, rawIncoming) => {
+        const incoming = rawIncoming as Message;
         if (incoming.conversation_id !== conversationId) return;
         setConversations((current) => current.map((conversation) => {
           if (conversation.id !== conversationId) return conversation;
@@ -317,21 +270,20 @@ export default function ServerChat({ userId, email }: { userId: string; email?: 
           const messages = mergeRealtimeMessage(conversation.messages, incoming, 50);
           const isUnread = !alreadyPresent && incoming.sender_id !== userId && conversationId !== activeId;
           return { ...conversation, messages, unreadCount: isUnread ? conversation.unreadCount + 1 : conversation.unreadCount };
-        }).sort((a, b) =>
-          (b.messages.at(-1)?.created_at ?? b.created_at).localeCompare(a.messages.at(-1)?.created_at ?? a.created_at)
-        ));
+        }).sort((a, b) => (b.messages.at(-1)?.created_at ?? b.created_at).localeCompare(a.messages.at(-1)?.created_at ?? a.created_at)));
         if (incoming.sender_id !== userId && conversationId === activeId) {
-          void supabase.rpc("chat_mark_conversation_read", { p_conversation_id: conversationId });
+          void repository.markConversationRead(conversationId).catch((cause) => setError(cause instanceof Error ? cause.message : "Could not mark conversation read."));
         }
         setStatus("Live conversation updates connected.");
-      })
-      .subscribe((channelStatus: "SUBSCRIBED" | "CHANNEL_ERROR" | "TIMED_OUT" | "CLOSED", channelError?: Error) => {
-        if (channelStatus === "CHANNEL_ERROR" || channelStatus === "TIMED_OUT") {
+      },
+      onStatus: (_id, channelStatus, channelError) => {
+        if (channelStatus === "CHANNEL_ERROR" || channelStatus === "TIMED_OUT" || channelStatus === "CLOSED") {
           setStatus("Live updates disconnected. Reconnecting…");
           if (channelError) setError(channelError.message);
         }
-      }));
-    return () => { channels.forEach((channel) => { void supabase.removeChannel(channel); }); };
+      }
+    });
+    return unsubscribe;
   }, [conversationKey, userId, activeId]);
 
   async function createConversation(event: FormEvent<HTMLFormElement>) {
@@ -339,10 +291,9 @@ export default function ServerChat({ userId, email }: { userId: string; email?: 
     if (busy || !recipientId.trim()) return;
     setBusy(true); setError("");
     try {
-      const { data, error: rpcError } = await createSupabaseBrowserClient().rpc("chat_create_direct_conversation", { p_other_user_id: recipientId.trim() });
-      if (rpcError) throw rpcError;
+      const conversationId = await repository.createDirectConversation(recipientId.trim());
       await loadConversations();
-      setActiveId(data as string); setRecipientId("");
+      setActiveId(conversationId as string); setRecipientId("");
       setStatus("Direct conversation created or reopened on the non-production server.");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not create the conversation."); }
     finally { setBusy(false); }
@@ -369,8 +320,7 @@ export default function ServerChat({ userId, email }: { userId: string; email?: 
     if (nextBody === null || !nextBody.trim()) return;
     setBusy(true); setError("");
     try {
-      const { error: rpcError } = await createSupabaseBrowserClient().rpc("chat_edit_message", { p_message_id: message.id, p_body: nextBody });
-      if (rpcError) throw rpcError;
+      await repository.editMessage(message.id, nextBody);
       await loadConversations();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not edit message."); }
     finally { setBusy(false); }
@@ -380,8 +330,7 @@ export default function ServerChat({ userId, email }: { userId: string; email?: 
     if (!window.confirm("Delete this message? It will be replaced with a deletion notice.")) return;
     setBusy(true); setError("");
     try {
-      const { error: rpcError } = await createSupabaseBrowserClient().rpc("chat_delete_message", { p_message_id: message.id });
-      if (rpcError) throw rpcError;
+      await repository.deleteMessage(message.id);
       await loadConversations();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not delete message."); }
     finally { setBusy(false); }
@@ -394,15 +343,7 @@ export default function ServerChat({ userId, email }: { userId: string; email?: 
     setLoadingOlder(true);
     setError("");
     try {
-      const { data, error: pageError } = await createSupabaseBrowserClient()
-        .from("chat_messages")
-        .select("id,conversation_id,sender_id,client_message_id,body,created_at")
-        .eq("conversation_id", active.id)
-        .or(`created_at.lt.${oldest.created_at},and(created_at.eq.${oldest.created_at},id.lt.${oldest.id})`)
-        .order("created_at", { ascending: false })
-        .order("id", { ascending: false })
-        .limit(50);
-      if (pageError) throw pageError;
+      const data = await repository.loadOlderMessages(active.id, { created_at: oldest.created_at, id: oldest.id }, 50);
       const older = ((data ?? []) as Message[]).reverse();
       setConversations((current) => current.map((item) => item.id === active.id
         ? { ...item, messages: [...older, ...item.messages], hasMore: older.length === 50 }
@@ -419,11 +360,7 @@ export default function ServerChat({ userId, email }: { userId: string; email?: 
     setBusy(true);
     setError("");
     try {
-      const { error: archiveError } = await createSupabaseBrowserClient().rpc("chat_set_conversation_archived", {
-        p_conversation_id: active.id,
-        p_archived: archived
-      });
-      if (archiveError) throw archiveError;
+      await repository.setConversationArchived(active.id, archived);
       await loadConversations();
       setStatus(archived ? "Conversation archived for your account. Other members keep their history." : "Conversation restored to your active list.");
     } catch (cause) {
