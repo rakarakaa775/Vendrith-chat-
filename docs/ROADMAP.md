@@ -57,13 +57,15 @@
 - [ ] Final behavior/security acceptance is deferred to Phase 9; no feature tests or QA were run in this implementation pass.
 
 ## Phase 3 — Authentication & Identity
-**Status:** Main authentication implementation exists; remaining product integration work is open.
-- [x] Supabase Auth email/password registration and sign-in UI.
+**Status:** Implementation complete in Non-Production; final security and multi-account acceptance deferred to Phase 9.
+- [x] Supabase Auth email/password registration and sign-in UI; sign-up, reset, and password-change forms require at least 12 characters.
 - [x] SSR clients, middleware, protected route, callback, sign-out, and password reset routes.
-- [x] Verified Auth UUID / JWT subject as canonical player identity.
-- [x] Account settings UI, password change, current-session details, and sign-out-other-sessions; [ ] full device/session enumeration requires a server-authorized management API.
+- [x] Verified Auth UUID / JWT subject as canonical player identity; user-editable metadata is not used for authorization.
+- [x] Account settings UI, password change, current-session details, and sign-out-other-sessions.
+- [x] Authenticated session inventory RPC returns only the current user's non-secret session metadata; no tokens or IP addresses are exposed.
 - [x] Chat-owned display profile editor with server-side profile upsert and presence privacy controls; editable profile fields are presentation-only.
-- [ ] Document identity handoff for eventual World of Vendrith integration; production connection remains prohibited.
+- [x] Documented identity handoff contract for eventual World of Vendrith integration; no production connection or account linking is enabled.
+- [ ] Final auth/session security and multi-account acceptance is deferred to Phase 9.
 
 ## Phase 4 — Backend & Database
 **Status:** Direct-message, social, group, notification, unread/read, and reaction schema/RPCs implemented in Non-Production; migration-source reconciliation and attachment storage remain open.
@@ -121,6 +123,7 @@
 - [x] Message/friend/group rate limits, reporting, and moderation workflows; [ ] audit-event retention and abuse-monitoring policy.
 - [ ] Data retention, account deletion/export, backup/restore, and recovery procedures.
 - [ ] Operational logging, error reporting, observability, and incident response.
+- [ ] Enforce the 12-character password minimum and current-password requirement at the Auth service level; application forms already require both. Leaked-password protection is disabled on the current Free Non-Production project and requires Pro or above; no paid upgrade is authorized.
 - [x] Cursor-based 50-message history pagination; [ ] large-group pagination and broader performance tuning.
 - [ ] Deployment configuration and environment separation documentation.
 - [ ] Production integration plan for shared World of Vendrith identity, requiring separate explicit approval.

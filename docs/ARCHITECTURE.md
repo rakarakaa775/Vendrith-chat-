@@ -88,6 +88,10 @@ All exposed Chat tables have RLS enabled. Direct-message writes and social/group
 
 Local preview data must never be represented as shared or server-persisted.
 
+### Authentication and identity boundary
+
+Supabase Auth owns authentication and session lifecycle. The verified Auth UUID (sub) is the canonical Chat player identity; usernames, display names, email addresses, and user-editable metadata are presentation/contact data only. Chat profiles are Chat-owned and do not grant authorization. See [IDENTITY_HANDOFF.md](./IDENTITY_HANDOFF.md) for the future World of Vendrith integration contract; no cross-project login or production data access is enabled.
+
 ### Chat repository boundary
 
 Local preview and authenticated remote chat share a domain repository contract in `lib/chat-repository.mjs`. The local adapter delegates to the versioned browser store and remains explicitly local. The authenticated Supabase adapter owns transport/persistence access for conversation discovery, conversation/member/profile reads, recent and cursor-paginated history, unread counts, direct-conversation creation, message send/reply/edit/soft-delete, read receipts, per-member archive/restore, reactions, pinned messages, and realtime message subscriptions.

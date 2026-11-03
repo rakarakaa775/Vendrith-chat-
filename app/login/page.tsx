@@ -12,6 +12,13 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [confirmationPending, setConfirmationPending] = useState(false);
+  const minimumPasswordLength = 12;
+
+  function getSafeNextPath() {
+    const requested = new URLSearchParams(window.location.search).get("next");
+    const allowed = new Set(["/", "/community", "/notifications", "/settings/account", "/reset-password"]);
+    return requested && allowed.has(requested) ? requested : "/";
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -21,6 +28,9 @@ export default function LoginPage() {
     setConfirmationPending(false);
 
     try {
+      if (mode === "sign-up" && password.length < minimumPasswordLength) {
+        throw new Error("Use at least " + minimumPasswordLength + " characters for your new password.");
+      }
       const supabase = createSupabaseBrowserClient();
       if (mode === "sign-in") {
         const { error: signInError } = await supabase.auth.signInWithPassword({
@@ -28,7 +38,7 @@ export default function LoginPage() {
           password,
         });
         if (signInError) throw signInError;
-        window.location.assign("/");
+        window.location.assign(getSafeNextPath());
         return;
       }
 
@@ -36,13 +46,13 @@ export default function LoginPage() {
         email: email.trim(),
         password,
         options: {
-          emailRedirectTo: `${window.location.origin}/auth/callback?next=/`,
+          emailRedirectTo: window.location.origin + "/auth/callback?next=" + encodeURIComponent(getSafeNextPath()),
         },
       });
       if (signUpError) throw signUpError;
 
       if (data.session) {
-        window.location.assign("/");
+        window.location.assign(getSafeNextPath());
         return;
       }
 
@@ -65,7 +75,7 @@ export default function LoginPage() {
       const { error: resendError } = await createSupabaseBrowserClient().auth.resend({
         type: "signup",
         email: email.trim(),
-        options: { emailRedirectTo: `${window.location.origin}/auth/callback?next=/` },
+        options: { emailRedirectTo: window.location.origin + "/auth/callback?next=" + encodeURIComponent(getSafeNextPath()) },
       });
       if (resendError) throw resendError;
       setNotice("If a confirmation is still required, a new email has been requested. Check your inbox and Spam folder.");
@@ -83,11 +93,12 @@ export default function LoginPage() {
         <p className="auth-eyebrow">NON-PRODUCTION TEST ENVIRONMENT</p>
         <h1>{mode === "sign-in" ? "Welcome back" : "Create your account"}</h1>
         <p className="auth-description">
-          Use your email address and a password of at least 8 characters. This test environment is separate from the production World of Vendrith account.
+          Use your email address and a password of at least 12 characters when creating an account. This test environment is separate from the production World of Vendrith account.
         </p>
         <form className="auth-form" onSubmit={handleSubmit}>
           <label>Email address<input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
-          <label>Password<input type="password" autoComplete={mode === "sign-in" ? "current-password" : "new-password"} minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+          <label>Password<input type="password" autoComplete={mode === "sign-in" ? "current-password" : "new-password"} minLength={mode === "sign-up" ? minimumPasswordLength : 1} required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+          {mode === "sign-up" && <p className="auth-description">New passwords must contain at least {minimumPasswordLength} characters.</p>}
           {error && <p className="auth-feedback" role="alert">{error}</p>}
           {notice && <p className="auth-feedback" role="status">{notice}</p>}
           <button type="submit" disabled={busy}>{busy ? "Please wait…" : mode === "sign-in" ? "Sign in" : "Create account"}</button>

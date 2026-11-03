@@ -159,3 +159,9 @@
 .pinned-message-item{display:flex;justify-content:space-between;align-items:center;gap:.75rem;padding:.55rem .65rem;border-radius:8px;background:#20382d}
 .pinned-message-item p{margin:0 0 .2rem;font-size:.78rem;overflow-wrap:anywhere}
 .pinned-message-item button{flex:0 0 auto;border:1px solid #78956d;border-radius:7px;padding:.3rem .55rem;background:transparent;color:#e4eee6;font-size:.72rem}
+
+.account-session-list { display: grid; gap: .75rem; margin: 1rem 0; }
+.account-session-list h3 { margin: 0; }
+.account-session-item { padding: .9rem 1rem; border: 1px solid var(--border, #30303a); border-radius: .75rem; background: color-mix(in srgb, var(--panel, #17171d) 82%, white 18%); overflow-wrap: anywhere; }
+.account-session-item strong { color: var(--text, inherit); }
+.account-session-item p { margin: .35rem 0 0; color: var(--muted, #82988b); font-size: .85rem; line-height: 1.45; }
