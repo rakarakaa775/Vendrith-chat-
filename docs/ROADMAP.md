@@ -1,7 +1,7 @@
 # Vendrith Chat — Implementation Roadmap
 
-**Last reviewed:** 2026-11-03
-**Active branch:** main
+**Last reviewed:** 2026-11-04
+**Active branch:** feat/pinned-messages
 **Execution mode:** Implementation-first. All test execution, QA runs, manual acceptance checks, and verification gates are deferred until every planned implementation phase is complete.
 **Environment boundary:** Vendrith Non-Production E2E only (npvlokuszipgwrdipeoi). No production World of Vendrith Auth, schema, data, storage, or settings changes.
 
