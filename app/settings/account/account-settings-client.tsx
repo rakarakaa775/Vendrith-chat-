@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { createSupabaseBrowserClient } from "../../../lib/supabase/browser";
+import { getSupabaseConfig } from "../../../lib/supabase/config";
 import { useLanguage } from "../../../lib/language";
 
 function formatSessionTimestamp(value: string) {
@@ -29,6 +30,7 @@ export default function AccountSettingsClient() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [deletionPassword, setDeletionPassword] = useState("");
+  const [exportPassword, setExportPassword] = useState("");
   const [deletionConfirmation, setDeletionConfirmation] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -69,6 +71,48 @@ export default function AccountSettingsClient() {
       setNotice("Password updated for this account.");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not update password."); }
     finally { setBusy(false); }
+  }
+
+  async function exportPersonalData() {
+    if (busy) return;
+    if (!exportPassword) { setError("Enter your current password to confirm the export."); return; }
+    setBusy(true); setError(""); setNotice("Reauthenticating and preparing your personal data export…");
+    try {
+      const { data, error: reauthError } = await supabase.auth.signInWithPassword({ email, password: exportPassword });
+      if (reauthError || !data.session?.access_token) throw new Error("Reauthentication failed. Check your current password.");
+      const config = getSupabaseConfig();
+      if (!config) throw new Error("The Non-Production Chat service is not configured.");
+      const response = await fetch(`${config.url}/functions/v1/export-chat-account`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${data.session.access_token}`,
+          apikey: config.publishableKey,
+          "Content-Type": "application/json",
+        },
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        const messages: Record<string, string> = {
+          recent_sign_in_required: "Sign in again with your password, then retry the export.",
+          export_limit_exceeded: "This account has too much data for one export. Contact support for a managed export.",
+          export_unavailable: "The export service is temporarily unavailable. Try again later.",
+        };
+        throw new Error(messages[payload?.error] ?? "Could not create the personal data export.");
+      }
+      const blob = await response.blob();
+      const disposition = response.headers.get("Content-Disposition") ?? "";
+      const filename = disposition.match(/filename="([^"]+)"/)?.[1] ?? "vendrith-chat-export.json";
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl; anchor.download = filename;
+      document.body.appendChild(anchor); anchor.click(); anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      setExportPassword("");
+      setNotice("Your personal data export was downloaded. Keep the file private and delete it when no longer needed.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not export personal data.");
+    } finally { setBusy(false); }
   }
 
   async function deleteAccount() {
@@ -151,6 +195,13 @@ export default function AccountSettingsClient() {
         <label>{t("confirmPassword")}<input type="password" autoComplete="new-password" minLength={12} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required /></label>
         <button type="submit" disabled={busy || !currentPassword || !password || !confirmPassword}>{busy ? "Saving…" : t("updatePassword")}</button>
       </form>
+    </section>
+    <section className="account-settings-card">
+      <h2>Export personal data</h2>
+      <p>Download a JSON copy of your Chat profile, conversation membership and metadata, messages you authored, relationships, notifications, reactions, pins, invitation activity, submitted reports, and uploaded-file metadata. Other people’s messages and private profile data, attachment bytes, credentials, and World of Vendrith game data are excluded.</p>
+      <p className="community-profile-note">Export requires your current password and a recent sign-in. The file is generated for this request and is not stored as a persistent download link.</p>
+      <label>{t("currentPassword")}<input type="password" autoComplete="current-password" value={exportPassword} onChange={(event) => setExportPassword(event.target.value)} /></label>
+      <button type="button" disabled={busy || !exportPassword} onClick={() => void exportPersonalData()}>{busy ? "Preparing export…" : "Download my Chat data"}</button>
     </section>
     <section className="account-settings-card">
       <h2>Delete Vendrith Chat account</h2>

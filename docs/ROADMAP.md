@@ -127,15 +127,15 @@
 - [x] Localization foundations: persistent English/Indonesian language selector, document language synchronization, shared translation dictionary, and translated primary navigation/chat/notification/account controls.
 
 ## Phase 8 — Security, Operations & Production Preparation
-**Status:** Migration reconciliation, attachment RPC hardening, and the initial data-lifecycle/backup-recovery documentation are complete in the repository. Export/deletion implementation, automated backups, observability, deployment preparation, and production integration remain. No production connection is permitted during this pass.
-- [ ] Consolidated authorization model and least-privilege database grants.
-- [x] Message/friend/group rate limits, reporting, and moderation workflows; [ ] audit-event retention and abuse-monitoring policy.
-- [ ] Data retention, account deletion/export, backup/restore, and recovery procedures.
-- [ ] Operational logging, error reporting, observability, and incident response.
-- [ ] Enforce the 12-character password minimum and current-password requirement at the Auth service level; application forms already require both. Leaked-password protection is disabled on the current Free Non-Production project and requires Pro or above; no paid upgrade is authorized.
-- [x] Cursor-based 50-message history pagination; [ ] large-group pagination and broader performance tuning.
-- [ ] Deployment configuration and environment separation documentation.
-- [ ] Production integration plan for shared World of Vendrith identity, requiring separate explicit approval.
+**Status:** Chat-only personal export source/UI, local 12-character password configuration, operational incident/logging guidance, deployment/environment separation, and the data-lifecycle/backup-recovery runbooks are implemented in the repository. Hosted Auth settings, function deployment, automated encrypted backups, active monitoring/alerts, group-scale performance tuning, clean rebuild rehearsal, and production integration remain explicit release gates. No production connection is permitted during this pass.
+- [x] Consolidated authorization model and least-privilege database grants documented; Phase 9 authorization acceptance remains.
+- [x] Message/friend/group rate limits, reporting, and moderation workflows; [x] audit-event retention and abuse-monitoring policy documented; automated purge remains disabled pending legal approval.
+- [x] Data retention, account deletion policy/workflow, personal export source/UI, backup/restore, and recovery procedures documented; export deployment and privacy acceptance remain.
+- [x] Safe logging contract, observability signals, and incident-response runbook documented; external alert activation remains pending.
+- [ ] Hosted Non-Production Auth still needs the 12-character minimum configured; local Supabase config and application forms now require 12 characters and current-password confirmation. Leaked-password protection requires Pro or above; no paid upgrade is authorized.
+- [x] Cursor-based 50-message history pagination; [ ] large-group pagination and broader performance tuning remain for Phase 9.
+- [x] Deployment configuration and environment separation documentation.
+- [x] Production identity integration plan documented; actual integration requires separate explicit approval after Phase 9.
 
 ## Repository/database migration reconciliation
 
@@ -291,3 +291,11 @@ Only after Phases 1–8 implementation work is complete:
 - [x] Non-Production read-only verification: chat_attachments, chat_message_pins, chat_message_reactions, and notification tables are RLS-enabled; the attachment bucket is private with a 10 MiB limit and the existing MIME allow-list. Public attachment, reaction, notification, and pin RPC entry points inspected are not executable by anon; authenticated-only entry points use invoker security.
 - [x] No new database migration was needed for Phase 7; media and pinned-message migrations are already recorded in the isolated Non-Production migration history.
 - [ ] Feature QA, accessibility audit with assistive technology, translation review, multi-account media privacy checks, and E2E remain deferred to Phase 9.
+
+
+### Phase 8 implementation closeout — 2026-11-04
+- [x] Added Chat-only personal-data export Edge Function source and account-settings download UI. The endpoint requires a recent authenticated session, derives the subject from the verified Auth UUID, uses fixed Chat table/column filters, excludes other users’ private content and credentials, and returns a no-store JSON download. Deployment and privacy acceptance remain pending.
+- [x] Set the local Supabase Auth password minimum to 12 characters; hosted Non-Production Auth settings remain unchanged and are a release gate.
+- [x] Added operational logging/incident-response and deployment/environment-separation runbooks.
+- [x] Recorded Free-plan, legal, monitoring, backup, performance, and Production approval constraints in `docs/audits/PHASE-8-CLOSEOUT-2026-11-04.md`.
+- [ ] No tests or QA were run. All acceptance remains deferred to Phase 9. No push or deployment was performed.
