@@ -112,9 +112,9 @@
 - [ ] Accessibility and localization foundations.
 
 ## Phase 8 — Security, Operations & Production Preparation
-**Status:** Security hardening has progressed, but retention/export, observability, deployment preparation, and production integration documentation remain. No production connection is permitted during this pass.
+**Status:** Migration reconciliation is complete and the attachment RPC security boundary has been hardened in Non-Production. Retention/export, observability, deployment preparation, and production integration documentation remain. No production connection is permitted during this pass.
 - [ ] Consolidated authorization model and least-privilege database grants.
-- [ ] Abuse prevention, rate-limit policy, reporting, moderation, and audit retention.
+- [x] Message/friend/group rate limits, reporting, and moderation workflows; [ ] audit-event retention and abuse-monitoring policy.
 - [ ] Data retention, account deletion/export, backup/restore, and recovery procedures.
 - [ ] Operational logging, error reporting, observability, and incident response.
 - [x] Cursor-based 50-message history pagination; [ ] large-group pagination and broader performance tuning.
@@ -123,8 +123,9 @@
 
 ## Repository/database migration reconciliation
 
-- [ ] Reconstruct and commit the nine already-applied Non-Production migrations still missing from the repository: `20261103032402`, `20261103032544`, `20261103034300`, `20261103035600`, `20261103040851`, `20261103045533`, `20261103045720`, `20261103051345`, and `20261103051548`.
-- [ ] Ensure future clean environment setup can reproduce the Non-Production Chat schema without reapplying migrations to the existing Non-Production database.
+- [x] Reconstruct and commit the nine already-applied Non-Production migrations missing from the repository: `20261103032402`, `20261103032544`, `20261103034300`, `20261103035600`, `20261103040851`, `20261103045533`, `20261103045720`, `20261103051345`, and `20261103051548`.
+- [x] Restore the missing migration definitions and preserve their recorded database versions; no historical migration was reapplied to the existing Non-Production database.
+- [ ] Rehearse clean-environment schema reconstruction separately before declaring reproducibility complete.
 
 ## Final deferred verification phase
 
@@ -195,3 +196,10 @@ Only after Phases 1–8 implementation work is complete:
 - [x] Added the shared pinned-message panel and per-message Pin/Unpin controls to the authenticated conversation UI.
 - [ ] Apply the migration to the approved Non-Production E2E database and verify cross-member visibility and non-member denial during the deferred verification phase.
 - [ ] No tests, QA, or manual acceptance checks were run as requested; this is implementation progress, not a verification claim.
+
+
+### Phase 8 implementation update — 2026-11-03
+- [x] Restored the nine previously applied social/group migrations to `supabase/migrations/` using the exact versions recorded by the Non-Production database.
+- [x] Hardened attachment RPCs: privileged implementation now lives in `chat_private`; public RPCs are `SECURITY INVOKER`; anonymous Auth identities are rejected; execute grants remain authenticated-only.
+- [ ] Remaining: retention/export/deletion, backup and restore runbook, observability/incident response, leaked-password protection setting, deployment/environment separation, and production integration plan.
+- Verification was limited to migration-history, function-security/grant, RLS/policy metadata, and repository checks. No feature tests or QA were run.
