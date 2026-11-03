@@ -112,7 +112,7 @@
 - [ ] Accessibility and localization foundations.
 
 ## Phase 8 — Security, Operations & Production Preparation
-**Status:** Migration reconciliation is complete and the attachment RPC security boundary has been hardened in Non-Production. Retention/export, observability, deployment preparation, and production integration documentation remain. No production connection is permitted during this pass.
+**Status:** Migration reconciliation, attachment RPC hardening, and the initial data-lifecycle/backup-recovery documentation are complete in the repository. Export/deletion implementation, automated backups, observability, deployment preparation, and production integration remain. No production connection is permitted during this pass.
 - [ ] Consolidated authorization model and least-privilege database grants.
 - [x] Message/friend/group rate limits, reporting, and moderation workflows; [ ] audit-event retention and abuse-monitoring policy.
 - [ ] Data retention, account deletion/export, backup/restore, and recovery procedures.
@@ -201,5 +201,13 @@ Only after Phases 1–8 implementation work is complete:
 ### Phase 8 implementation update — 2026-11-03
 - [x] Restored the nine previously applied social/group migrations to `supabase/migrations/` using the exact versions recorded by the Non-Production database.
 - [x] Hardened attachment RPCs: privileged implementation now lives in `chat_private`; public RPCs are `SECURITY INVOKER`; anonymous Auth identities are rejected; execute grants remain authenticated-only.
-- [ ] Remaining: retention/export/deletion, backup and restore runbook, observability/incident response, leaked-password protection setting, deployment/environment separation, and production integration plan.
+- [x] Data lifecycle, personal-data export design, account-deletion safety design, and backup/restore runbook documented.
+- [ ] Remaining: implement and verify export/account-deletion workflows after shared-message retention policy is approved; configure automated encrypted off-site backups; observability/incident response; leaked-password protection setting; deployment/environment separation; and production integration plan.
 - Verification was limited to migration-history, function-security/grant, RLS/policy metadata, and repository checks. No feature tests or QA were run.
+
+
+### Data lifecycle and recovery update — 2026-11-03
+- [x] Added `docs/DATA-LIFECYCLE.md` with Chat data inventory, proposed retention schedule, export scope, and a staged account-deletion design.
+- [x] Added `docs/operations/BACKUP-RESTORE-RUNBOOK.md` for the Free-plan Non-Production project's manual database and separate Storage backup/restore process.
+- [ ] Account deletion remains blocked on the product decision for shared messages: retain under a generic deleted-account label, or remove them from all conversations.
+- [ ] No automatic retention job, account deletion job, or backup schedule was enabled; no data was deleted or restored.
