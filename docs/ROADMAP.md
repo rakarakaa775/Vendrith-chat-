@@ -127,13 +127,13 @@
 - [x] Localization foundations: persistent English/Indonesian language selector, document language synchronization, shared translation dictionary, and translated primary navigation/chat/notification/account controls.
 
 ## Phase 8 — Security, Operations & Production Preparation
-**Status:** Chat-only personal export source/UI, local 12-character password configuration, operational incident/logging guidance, deployment/environment separation, and the data-lifecycle/backup-recovery runbooks are implemented in the repository. Hosted Auth settings, function deployment, automated encrypted backups, active monitoring/alerts, group-scale performance tuning, clean rebuild rehearsal, and production integration remain explicit release gates. No production connection is permitted during this pass.
+**Status:** Personal-data export is deployed to the isolated Non-Production project with JWT verification; its source/UI, Chat foreign-key index migration, local 12-character password configuration, operational runbooks, and deployment/environment separation are committed. Hosted Auth password policy, automated encrypted backups, and active monitoring/alerts still require dashboard/plan access. Large-group verification and clean rebuild rehearsal remain Phase 9 gates. Production remains untouched.
 - [x] Consolidated authorization model and least-privilege database grants documented; Phase 9 authorization acceptance remains.
 - [x] Message/friend/group rate limits, reporting, and moderation workflows; [x] audit-event retention and abuse-monitoring policy documented; automated purge remains disabled pending legal approval.
-- [x] Data retention, account deletion policy/workflow, personal export source/UI, backup/restore, and recovery procedures documented; export deployment and privacy acceptance remain.
+- [x] Data retention, account deletion policy/workflow, personal export source/UI, backup/restore, and recovery procedures documented; export deployed to Non-Production with JWT verification; export privacy acceptance remains Phase 9.
 - [x] Safe logging contract, observability signals, and incident-response runbook documented; external alert activation remains pending.
-- [ ] Hosted Non-Production Auth still needs the 12-character minimum configured; local Supabase config and application forms now require 12 characters and current-password confirmation. Leaked-password protection requires Pro or above; no paid upgrade is authorized.
-- [x] Cursor-based 50-message history pagination; [ ] large-group pagination and broader performance tuning remain for Phase 9.
+- [ ] Hosted Non-Production Auth still needs the 12-character minimum configured (the available Supabase connector/CLI session does not expose an Auth config write credential); local Supabase config and application forms require 12 characters and current-password confirmation. Leaked-password protection requires Pro or above; no paid upgrade is authorized.
+- [x] Cursor-based 50-message history pagination; [x] added 12 indexes for previously unindexed Chat foreign keys; [ ] large-group pagination and workload-based performance acceptance remain for Phase 9.
 - [x] Deployment configuration and environment separation documentation.
 - [x] Production identity integration plan documented; actual integration requires separate explicit approval after Phase 9.
 
@@ -225,7 +225,7 @@ Only after Phases 1–8 implementation work is complete:
 - [x] Restored the nine previously applied social/group migrations to `supabase/migrations/` using the exact versions recorded by the Non-Production database.
 - [x] Hardened attachment RPCs: privileged implementation now lives in `chat_private`; public RPCs are `SECURITY INVOKER`; anonymous Auth identities are rejected; execute grants remain authenticated-only.
 - [x] Data lifecycle, personal-data export design, account-deletion safety design, and backup/restore runbook documented.
-- [ ] Remaining: implement and verify export/account-deletion workflows using the approved “Deleted account” shared-message policy; configure automated encrypted off-site backups; observability/incident response; leaked-password protection setting; deployment/environment separation; and production integration plan.
+- [x] Remaining Phase 8 implementation delivered in the 2026-11-04 closeout below: personal export deployed to Non-Production, Chat FK index migration applied, incident/operations and deployment separation runbooks completed. Hosted Auth password setting, automated encrypted backups, and alert activation remain environment/plan owner actions.
 - Verification was limited to migration-history, function-security/grant, RLS/policy metadata, and repository checks. No feature tests or QA were run.
 
 
@@ -298,4 +298,6 @@ Only after Phases 1–8 implementation work is complete:
 - [x] Set the local Supabase Auth password minimum to 12 characters; hosted Non-Production Auth settings remain unchanged and are a release gate.
 - [x] Added operational logging/incident-response and deployment/environment-separation runbooks.
 - [x] Recorded Free-plan, legal, monitoring, backup, performance, and Production approval constraints in `docs/audits/PHASE-8-CLOSEOUT-2026-11-04.md`.
+- [x] Deployed `export-chat-account` to Non-Production (`npvlokuszipgwrdipeoi`) as version 1 with `verify_jwt=true`; confirmed ACTIVE status in the project function inventory. No export request was executed.
+- [x] Added and applied migration `20261103190412_phase8_chat_fk_indexes` to Non-Production; all 12 indexes were confirmed in `pg_indexes`, and the performance advisor no longer reports unindexed Chat foreign keys.
 - [ ] No tests or QA were run. All acceptance remains deferred to Phase 9. No push or deployment was performed.
