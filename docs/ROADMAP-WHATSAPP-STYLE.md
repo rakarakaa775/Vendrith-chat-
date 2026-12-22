@@ -2,8 +2,71 @@
 
 **Status:** usulan untuk ditinjau (belum ada item yang diverifikasi)
 **Disusun:** 10 November 2026
+**Diperbarui:** 19 Desember 2026 (bagian 0: status terkini dan prioritas)
 **Pelengkap dari:** `docs/ROADMAP.md` (roadmap implementasi Fase 1-8, ditinjau 2026-11-04). Dokumen ini tidak menggantikannya.
 **Dasar:** inventaris kode `origin/main` (commit `ee32873`) dan pemeriksaan baca-saja pada proyek Supabase Non-Production E2E.
+
+## 0. Status terkini dan prioritas (usulan, 19 Desember 2026)
+
+Sumber: audit lengkap `docs/audits/AUDIT-2026-12-19.md` dan peta kode `docs/notes/GRAPH_REPORT.md`. Bagian ini adalah **usulan** dan menunggu keputusan pemilik proyek (lihat "Keputusan yang dibutuhkan" di bawah).
+
+### Sudah selesai sejak roadmap ini ditulis
+
+- Rekonsiliasi migrasi terverifikasi: 43 versi dicek dengan MD5, replay 45 migrasi pada database sekali pakai berhasil dengan katalog yang sama (`docs/MIGRATION-HISTORY-VERIFICATION.md`).
+- Realtime komunitas diterapkan ke Non-Production (`20261118063256`).
+- Izin `service_role` pada tabel chat dibuat minimal (`20261110071111`).
+- Panggilan `addGroupMember` yang tidak terpakai dihapus.
+- Proteksi branch `main` aktif (wajib PR dan check `validate`, tanpa force-push).
+- Worker penghapusan akun diperbaiki (rahasia disinkronkan 3 Desember) dan sejak itu sukses.
+- SMTP kustom dan Confirm email aktif (uji reset kata sandi berhasil, email masuk spam).
+- Graphify terpasang, laporan graf dan diagram tersedia.
+
+### Masih terbuka (dari audit)
+
+- **A-01** `main` tertinggal enam minggu; PR #3 terbuka dan sembilan branch menunggu digabung.
+- **A-02** CI `validate` kemungkinan gagal karena `npm audit` (2 kerentanan moderat pada `semver`).
+- **A-03** Orang yang diblokir masih bisa mengirim pesan di DM yang sudah ada (pilihan A dipilih, draf sudah diuji, belum diterapkan).
+- **A-04** Fungsi domain game terbuka untuk pengguna yang login (perlu pemilik domain game).
+- **A-05** Pekerjaan belum tersimpan di beberapa folder kerja Codespace.
+- **A-06** Kredensial berhak tinggi dan status repo public.
+- **A-07** Tidak ada alarm kegagalan workflow.
+- **A-08** Pengerasan Auth belum lengkap (captcha butuh perubahan kode, perlindungan kata sandi bocor, alur daftar baru belum diuji).
+- **A-09** Header keamanan HTTP belum diatur.
+
+### Prioritas yang diusulkan
+
+**P0, minggu ini: bersihkan jalur rilis.** Semua pekerjaan lain bergantung pada ini.
+1. Perbarui lock file (`npm audit fix`) di branch kecil dan pastikan `validate` hijau (A-02).
+2. Buka dan gabungkan lima PR kecil ke `integration/reconcile-2026-11-06`, lalu PR #3 ke `main`, lalu PR dokumen (A-01).
+3. Triase pekerjaan belum tersimpan di `audit`, `account-review`, `integration`, dan `pinned`. Pertimbangkan statusnya sebelum apa pun di-commit ke repo yang public (A-05).
+4. Aktifkan notifikasi kegagalan workflow GitHub Actions (A-07).
+
+**P1, dua minggu berikutnya: keamanan dan keputusan perilaku.**
+5. Terapkan pemblokiran DM (pilihan A): migrasi, uji, pemetaan pesan error di UI, dan pembaruan `ARCHITECTURE.md`, `ROADMAP.md`, `SECURITY.md` serta catatan keputusan (A-03).
+6. Rapikan kredensial: batasi atau cabut token akun penuh dari Codespace, putar App Password SMTP, pindai riwayat repo untuk rahasia, putuskan repo kembali private atau tetap public (A-06).
+7. Lengkapi Auth: uji daftar akun baru sampai konfirmasi, tambahkan domain preview ke Redirect URLs, aktifkan perlindungan kata sandi bocor bila paket mengizinkan, lalu PR kode untuk captcha (A-08).
+8. Laporkan A-04 ke pemilik domain game. Ini di luar lingkup pekerjaan chat.
+
+**P2, fondasi kualitas.**
+9. Tes tingkat database di CI untuk kebijakan RLS dan fungsi, memakai pola transaksi-rollback (M-01).
+10. Header keamanan HTTP di `next.config.ts` (A-09).
+11. Jalur deploy Edge Function dari Git (M-05).
+12. ESLint (M-02).
+
+**P3, fitur (Fase 1 sampai 7 di bawah).** Mulai setelah P0 dan P1, karena setiap fitur baru menambah migrasi yang akan menumpuk di backlog yang sama.
+
+### Pilihan cara memprioritaskan
+
+- **Pendekatan 1, bersih dulu, fitur kemudian (direkomendasikan).** Kerjakan P0 lalu P1 sebelum fitur. Kelebihan: `main` dan database kembali sejajar, CI hijau, dan risiko keamanan turun sebelum pengguna bertambah. Kekurangan: dua sampai tiga minggu tanpa fitur yang terlihat.
+- **Pendekatan 2, paralel.** Satu jalur P0 dan satu jalur fitur kecil (misalnya centang baca atau indikator mengetik). Kelebihan: ada kemajuan terlihat. Kekurangan: migrasi baru ikut menumpuk dan memperbesar A-01.
+- **Pendekatan 3, fitur dulu untuk demo.** Kelebihan: hasil terlihat paling cepat. Kekurangan: CI gagal, `main` makin tertinggal, dan masalah kredensial tetap terbuka.
+
+### Keputusan yang dibutuhkan
+
+1. Pendekatan mana (1, 2, atau 3), dan urutan P0 sampai P2 yang diubah bila perlu.
+2. Repo `Vendrith-chat-`: kembali private, atau tetap public setelah riwayat dipindai.
+3. A-04: apakah ada pemilik domain game yang bisa menerima laporan, dan apakah proyek production game juga perlu diperiksa.
+4. Setelah urutan disetujui, setiap butir P0 dan P1 dipecah menjadi rencana implementasi per tugas (skill `writing-plans`) sebelum dikerjakan.
 
 ## 1. Hubungan dengan `docs/ROADMAP.md` dan aturan kerjanya
 
@@ -46,11 +109,11 @@ Beberapa usulan di sini bersinggungan dengan aturan kerja di `docs/ROADMAP.md` d
 
 1. Selesaikan rekonsiliasi migrasi. Sebagian besar sudah dikerjakan di PR #3 (`integration/reconcile-2026-11-06`, 42 file). Tersisa: merge PR #3; samakan nomor versi `20261107013000` menjadi `20261106182923` sesuai catatan database; putuskan nasib `20261105153203` (grant `service_role`: efeknya sudah ada di database lewat default privileges, tetapi versinya tidak tercatat); tinjau perbedaan escape regex di `20261103155201`; lalu replay pada database sekali pakai dengan perbandingan katalog. Hasil audit ada di `docs/MIGRATION-HISTORY-VERIFICATION.md` (branch `chore/migration-history-verification`).
 2. Sinkronkan repo kerja: Codespace `main` tertinggal 173 commit dan punya 1 commit lokal (`2dd745b`) yang belum di-push. Putuskan simpan atau buang, lalu rapikan worktree.
-3. Perbaiki Realtime komunitas. Draf SQL ada di `docs/drafts/realtime-community.sql` dan baru diterapkan ke Non-Production setelah ditinjau.
-4. Hapus atau ganti pemanggilan `chat_add_group_member` di UI (hak EXECUTE-nya sudah dicabut dari role `authenticated`).
-5. Laporkan ke pemilik domain game: 58 fungsi game SECURITY DEFINER tanpa pengecekan pemanggil bisa dipanggil pengguna yang login (misalnya `vandrith_simulation_tick`, `claim_due_time_events`, `transfer_inventory`). Perbaikannya di luar lingkup chat.
-6. Konfigurasi Auth Non-Production: wajib konfirmasi email, captcha, kata sandi minimal 8 karakter, perlindungan kata sandi bocor (cek paket), SMTP kustom, URL redirect `vendrith-chat.vercel.app`.
-7. CI: `tsc` dan `next build` tetap dipertahankan. Proteksi branch `main`.
+3. Perbaiki Realtime komunitas. Draf SQL ada di `docs/drafts/realtime-community.sql` dan baru diterapkan ke Non-Production setelah ditinjau. **Status: selesai**, diterapkan ke Non-Production sebagai `20261118063256` (branch `chore/realtime-community-tables`). Draf `docs/drafts/realtime-community.sql` sudah usang.
+4. Hapus atau ganti pemanggilan `chat_add_group_member` di UI (hak EXECUTE-nya sudah dicabut dari role `authenticated`). **Status: selesai** (branch `fix/group-add-member-via-invitation`, menunggu PR).
+5. Laporkan ke pemilik domain game: 58 fungsi game SECURITY DEFINER tanpa pengecekan pemanggil bisa dipanggil pengguna yang login (misalnya `vandrith_simulation_tick`, `claim_due_time_events`, `transfer_inventory`). Perbaikannya di luar lingkup chat. **Status: terbuka**, lihat temuan A-04 di audit.
+6. Konfigurasi Auth Non-Production: wajib konfirmasi email, captcha, kata sandi minimal 8 karakter, perlindungan kata sandi bocor (cek paket), SMTP kustom, URL redirect `vendrith-chat.vercel.app`. **Status: sebagian**. SMTP kustom dan Confirm email aktif; captcha, perlindungan kata sandi bocor, dan uji daftar akun baru menunggu (A-08).
+7. CI: `tsc` dan `next build` tetap dipertahankan. Proteksi branch `main`. **Status: sebagian**. Proteksi `main` aktif; CI perlu perbaikan lock file (A-02).
 
 **Selesai bila:** Realtime komunitas aktif di Non-Production dan terverifikasi dua akun pada fase verifikasi, migrasi chat dari PR #3 sudah di `main` dengan nomor versi sama seperti catatan database, `main` sinkron dan terproteksi.
 
