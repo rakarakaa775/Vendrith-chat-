@@ -1,0 +1,20 @@
+diff --git a/supabase/functions/process-chat-account-deletions/index.ts b/supabase/functions/process-chat-account-deletions/index.ts
+index a7ee97c..24cee94 100644
+--- a/supabase/functions/process-chat-account-deletions/index.ts
++++ b/supabase/functions/process-chat-account-deletions/index.ts
+@@ -146,6 +146,15 @@ async function processJob(admin: SupabaseClient, job: Job) {
+     admin.from("chat_group_invitations").delete().or(
+       `inviter_id.eq.${userId},invitee_id.eq.${userId}`,
+     ),
++    // Keep moderation evidence, but remove the deleted account's author identity.
++    admin.from("chat_group_reports").update({ reporter_id: null }).eq(
++      "reporter_id",
++      userId,
++    ),
++    admin.from("chat_group_moderation_events").update({ actor_id: null }).eq(
++      "actor_id",
++      userId,
++    ),
+     admin.from("chat_members").delete().eq("user_id", userId),
+   ]);
+   if (cleanup.some((result) => result.error)) {
