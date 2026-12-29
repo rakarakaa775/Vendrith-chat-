@@ -1,0 +1,1205 @@
+diff --git a/supabase/functions/delete-chat-account/index.ts b/supabase/functions/delete-chat-account/index.ts
+index c337ef0..bd90df3 100644
+--- a/supabase/functions/delete-chat-account/index.ts
++++ b/supabase/functions/delete-chat-account/index.ts
+@@ -1,128 +1,235 @@
+-import { createClient } from 'npm:@supabase/supabase-js@2'
++import { createClient } from "@supabase/supabase-js";
++import {
++  authTimeFromJwt,
++  deletionBlockReason,
++  hasRecentAuthentication,
++  isDeletionCompleted,
++} from "../_shared/account-lifecycle.ts";
+ 
+ const corsHeaders = {
+-  'Access-Control-Allow-Origin': '*',
+-  'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',
+-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+-}
+-const CONFIRMATION = 'DELETE MY VENDRITH ACCOUNT'
+-const MAX_AUTH_AGE_SECONDS = 10 * 60
++  "Access-Control-Allow-Origin": "*",
++  "Access-Control-Allow-Headers":
++    "authorization, apikey, content-type, x-client-info",
++  "Access-Control-Allow-Methods": "POST, OPTIONS",
++};
++const CONFIRMATION = "DELETE MY VENDRITH ACCOUNT";
++const MAX_AUTH_AGE_SECONDS = 10 * 60;
+ 
+-type Json = Record<string, unknown>
++type Json = Record<string, unknown>;
+ function json(status: number, body: Json) {
+   return new Response(JSON.stringify(body), {
+     status,
+-    headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+-  })
+-}
+-function authTimeFromJwt(token: string): number | null {
+-  try {
+-    const payload = token.split('.')[1]
+-    if (!payload) return null
+-    const normalized = payload.replace(/-/g, '+').replace(/_/g, '/')
+-    const decoded = JSON.parse(atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=')))
+-    return typeof decoded.auth_time === 'number' ? decoded.auth_time : null
+-  } catch { return null }
++    headers: {
++      ...corsHeaders,
++      "Content-Type": "application/json",
++      "Cache-Control": "no-store",
++    },
++  });
+ }
++export function createHandler(deps: {
++  env: Pick<typeof Deno.env, "get">;
++  createClient: typeof createClient;
++  now: () => number;
++  fetch: typeof fetch;
++} = {
++  env: Deno.env,
++  createClient,
++  now: () => Date.now(),
++  fetch: globalThis.fetch,
++}) {
++  return async (request: Request) => {
++    if (request.method === "OPTIONS") {
++      return new Response("ok", { headers: corsHeaders });
++    }
++    if (request.method !== "POST") {
++      return json(405, { error: "method_not_allowed" });
++    }
++    const token = (request.headers.get("Authorization") ?? "").replace(
++      /^Bearer\s+/i,
++      "",
++    );
++    if (!token) return json(401, { error: "authentication_required" });
++    let body: { confirmation?: string };
++    try {
++      const parsed = await request.json();
++      if (!parsed || typeof parsed !== "object") {
++        return json(400, { error: "invalid_request_body" });
++      }
++      body = parsed as { confirmation?: string };
++    } catch {
++      return json(400, { error: "invalid_request_body" });
++    }
++    if (body.confirmation !== CONFIRMATION) {
++      return json(400, { error: "explicit_confirmation_required" });
++    }
++    const authTime = authTimeFromJwt(token);
++    const now = Math.floor(deps.now() / 1000);
++    if (!hasRecentAuthentication(authTime, now, MAX_AUTH_AGE_SECONDS)) {
++      return json(401, { error: "recent_sign_in_required" });
++    }
+ 
+-Deno.serve(async (request: Request) => {
+-  if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
+-  if (request.method !== 'POST') return json(405, { error: 'method_not_allowed' })
+-  const token = (request.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '')
+-  if (!token) return json(401, { error: 'authentication_required' })
+-  let body: { confirmation?: string }
+-  try {
+-    const parsed = await request.json()
+-    if (!parsed || typeof parsed !== 'object') return json(400, { error: 'invalid_request_body' })
+-    body = parsed as { confirmation?: string }
+-  } catch { return json(400, { error: 'invalid_request_body' }) }
+-  if (body.confirmation !== CONFIRMATION) return json(400, { error: 'explicit_confirmation_required' })
+-  const authTime = authTimeFromJwt(token)
+-  const now = Math.floor(Date.now() / 1000)
+-  if (!authTime || authTime > now + 60 || now - authTime > MAX_AUTH_AGE_SECONDS) {
+-    return json(401, { error: 'recent_sign_in_required' })
+-  }
++    const url = deps.env.get("SUPABASE_URL");
++    const anonKey = deps.env.get("SUPABASE_ANON_KEY");
++    const serviceKey = deps.env.get("SUPABASE_SERVICE_ROLE_KEY");
++    if (!url || !anonKey || !serviceKey) {
++      return json(503, { error: "deletion_service_not_configured" });
++    }
++    const userClient = deps.createClient(url, anonKey, {
++      auth: { persistSession: false, autoRefreshToken: false },
++    });
++    const admin = deps.createClient(url, serviceKey, {
++      auth: { persistSession: false, autoRefreshToken: false },
++    });
++    const { data: authData, error: authError } = await userClient.auth.getUser(
++      token,
++    );
++    const user = authData.user;
++    if (authError || !user || user.is_anonymous) {
++      return json(401, { error: "valid_account_session_required" });
++    }
++    const userId = user.id;
+ 
+-  const url = Deno.env.get('SUPABASE_URL')
+-  const anonKey = Deno.env.get('SUPABASE_ANON_KEY')
+-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+-  if (!url || !anonKey || !serviceKey) return json(503, { error: 'deletion_service_not_configured' })
+-  const userClient = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } })
+-  const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } })
+-  const { data: authData, error: authError } = await userClient.auth.getUser(token)
+-  const user = authData.user
+-  if (authError || !user || user.is_anonymous) return json(401, { error: 'valid_account_session_required' })
+-  const userId = user.id
++    const { data: protectedAreas, error: guardError } = await admin.rpc(
++      "chat_deletion_world_reference_tables",
++      { p_user_id: userId },
++    );
++    if (guardError) {
++      return json(503, { error: "cross_product_safety_check_unavailable" });
++    }
++    if (
++      deletionBlockReason(
++        Array.isArray(protectedAreas) ? protectedAreas.length : 0,
++        0,
++      ) === "shared_auth_identity_has_world_data"
++    ) {
++      await admin.from("chat_account_deletion_jobs").upsert({
++        user_id: userId,
++        status: "blocked",
++        last_error: "shared_auth_identity_has_world_data",
++        updated_at: new Date(deps.now()).toISOString(),
++        locked_at: null,
++        locked_by: null,
++      }, { onConflict: "user_id" });
++      return json(409, {
++        error: "shared_auth_identity_has_world_data",
++        protected_areas: protectedAreas.length,
++      });
++    }
+ 
+-  const { data: protectedAreas, error: guardError } = await admin.rpc(
+-    'chat_deletion_world_reference_tables', { p_user_id: userId },
+-  )
+-  if (guardError) return json(503, { error: 'cross_product_safety_check_unavailable' })
+-  if (Array.isArray(protectedAreas) && protectedAreas.length) {
+-    await admin.from('chat_account_deletion_jobs').upsert({
+-      user_id: userId, status: 'blocked', last_error: 'shared_auth_identity_has_world_data',
+-      updated_at: new Date().toISOString(), locked_at: null, locked_by: null,
+-    }, { onConflict: 'user_id' })
+-    return json(409, { error: 'shared_auth_identity_has_world_data', protected_areas: protectedAreas.length })
+-  }
++    const { data: ownedGroups, error: groupError } = await admin.from(
++      "chat_members",
++    )
++      .select("conversation_id,chat_conversations!inner(kind)")
++      .eq("user_id", userId).eq("role", "owner").eq(
++        "chat_conversations.kind",
++        "group",
++      );
++    if (groupError) {
++      return json(503, { error: "group_ownership_check_unavailable" });
++    }
++    if (
++      deletionBlockReason(0, (ownedGroups ?? []).length) ===
++        "group_ownership_transfer_required"
++    ) {
++      await admin.from("chat_account_deletion_jobs").upsert({
++        user_id: userId,
++        status: "blocked",
++        last_error: "group_ownership_transfer_required",
++        updated_at: new Date(deps.now()).toISOString(),
++        locked_at: null,
++        locked_by: null,
++      }, { onConflict: "user_id" });
++      return json(409, {
++        error: "transfer_group_ownership_before_deletion",
++        blocked_groups: ownedGroups.length,
++      });
++    }
+ 
+-  const { data: ownedGroups, error: groupError } = await admin.from('chat_members')
+-    .select('conversation_id,chat_conversations!inner(kind)')
+-    .eq('user_id', userId).eq('role', 'owner').eq('chat_conversations.kind', 'group')
+-  if (groupError) return json(503, { error: 'group_ownership_check_unavailable' })
+-  if ((ownedGroups ?? []).length) {
+-    await admin.from('chat_account_deletion_jobs').upsert({
+-      user_id: userId, status: 'blocked', last_error: 'group_ownership_transfer_required',
+-      updated_at: new Date().toISOString(), locked_at: null, locked_by: null,
+-    }, { onConflict: 'user_id' })
+-    return json(409, { error: 'transfer_group_ownership_before_deletion', blocked_groups: ownedGroups.length })
+-  }
++    const { data: existing, error: existingError } = await admin.from(
++      "chat_account_deletion_jobs",
++    )
++      .select("status").eq("user_id", userId).maybeSingle();
++    if (existingError) {
++      return json(503, { error: "deletion_queue_unavailable" });
++    }
++    if (isDeletionCompleted(existing?.status)) {
++      return json(200, { status: "completed" });
++    }
+ 
+-  const { data: existing, error: existingError } = await admin.from('chat_account_deletion_jobs')
+-    .select('status').eq('user_id', userId).maybeSingle()
+-  if (existingError) return json(503, { error: 'deletion_queue_unavailable' })
+-  if (existing?.status === 'completed') return json(200, { status: 'completed' })
++    const timestamp = new Date(deps.now()).toISOString();
++    const { error: queueError } = await admin.from("chat_account_deletion_jobs")
++      .upsert({
++        user_id: userId,
++        status: "queued",
++        attempts: 0,
++        requested_at: timestamp,
++        updated_at: timestamp,
++        next_attempt_at: timestamp,
++        completed_at: null,
++        last_error: null,
++        locked_at: null,
++        locked_by: null,
++      }, { onConflict: "user_id" });
++    if (queueError) return json(503, { error: "deletion_queue_unavailable" });
+ 
+-  const timestamp = new Date().toISOString()
+-  const { error: queueError } = await admin.from('chat_account_deletion_jobs').upsert({
+-    user_id: userId, status: 'queued', attempts: 0, requested_at: timestamp,
+-    updated_at: timestamp, next_attempt_at: timestamp, completed_at: null,
+-    last_error: null, locked_at: null, locked_by: null,
+-  }, { onConflict: 'user_id' })
+-  if (queueError) return json(503, { error: 'deletion_queue_unavailable' })
++    // Tombstone the public identity and remove memberships immediately. The worker
++    // performs Storage and Auth cleanup; membership removal prevents further chat reads/writes.
++    const tombstoneUsername = `deleted_${
++      userId.replaceAll("-", "").slice(0, 12)
++    }`;
++    const { error: tombstoneError } = await admin.from("chat_profiles").upsert({
++      user_id: userId,
++      username: tombstoneUsername,
++      display_name: "Deleted account",
++      discoverable: false,
++      show_online_status: false,
++      show_last_seen: false,
++      deleted_at: timestamp,
++      updated_at: timestamp,
++    }, { onConflict: "user_id" });
++    if (tombstoneError) {
++      await admin.from("chat_account_deletion_jobs").update({
++        status: "failed",
++        last_error: "profile_tombstone_failed",
++        next_attempt_at: timestamp,
++        locked_at: null,
++        locked_by: null,
++        updated_at: timestamp,
++      }).eq("user_id", userId);
++      return json(202, {
++        status: "queued",
++        message: "Deletion is queued for retry.",
++      });
++    }
++    const { error: membershipError } = await admin.from("chat_members").delete()
++      .eq("user_id", userId);
++    if (membershipError) {
++      await admin.from("chat_account_deletion_jobs").update({
++        status: "failed",
++        last_error: "membership_revocation_failed",
++        next_attempt_at: timestamp,
++        locked_at: null,
++        locked_by: null,
++        updated_at: timestamp,
++      }).eq("user_id", userId);
++      return json(202, {
++        status: "queued",
++        message: "Deletion is queued for retry.",
++      });
++    }
++    await admin.from("chat_presence").delete().eq("user_id", userId);
++    // Revoke refresh-token sessions; already-issued access JWTs may remain valid
++    // until expiry, but the deleted_at membership guard denies Chat access now.
++    await deps.fetch(`${url}/auth/v1/logout`, {
++      method: "POST",
++      headers: { apikey: anonKey, Authorization: `Bearer ${token}` },
++    }).catch(() => undefined);
++    return json(202, {
++      status: "queued",
++      message:
++        "Your Chat identity is now hidden and conversation access is revoked. Trusted cleanup will complete account deletion.",
++    });
++  };
++}
+ 
+-  // Tombstone the public identity and remove memberships immediately. The worker
+-  // performs Storage and Auth cleanup; membership removal prevents further chat reads/writes.
+-  const tombstoneUsername = `deleted_${userId.replaceAll('-', '').slice(0, 12)}`
+-  const { error: tombstoneError } = await admin.from('chat_profiles').upsert({
+-    user_id: userId, username: tombstoneUsername, display_name: 'Deleted account',
+-    discoverable: false, show_online_status: false, show_last_seen: false,
+-    deleted_at: timestamp, updated_at: timestamp,
+-  }, { onConflict: 'user_id' })
+-  if (tombstoneError) {
+-    await admin.from('chat_account_deletion_jobs').update({
+-      status: 'failed', last_error: 'profile_tombstone_failed', next_attempt_at: timestamp,
+-      locked_at: null, locked_by: null, updated_at: timestamp,
+-    }).eq('user_id', userId)
+-    return json(202, { status: 'queued', message: 'Deletion is queued for retry.' })
+-  }
+-  const { error: membershipError } = await admin.from('chat_members').delete().eq('user_id', userId)
+-  if (membershipError) {
+-    await admin.from('chat_account_deletion_jobs').update({
+-      status: 'failed', last_error: 'membership_revocation_failed', next_attempt_at: timestamp,
+-      locked_at: null, locked_by: null, updated_at: timestamp,
+-    }).eq('user_id', userId)
+-    return json(202, { status: 'queued', message: 'Deletion is queued for retry.' })
+-  }
+-  await admin.from('chat_presence').delete().eq('user_id', userId)
+-  // Revoke refresh-token sessions; already-issued access JWTs may remain valid
+-  // until expiry, but the deleted_at membership guard denies Chat access now.
+-  await fetch(`${url}/auth/v1/logout`, {
+-    method: 'POST',
+-    headers: { apikey: anonKey, Authorization: `Bearer ${token}` },
+-  }).catch(() => undefined)
+-  return json(202, {
+-    status: 'queued',
+-    message: 'Your Chat identity is now hidden and conversation access is revoked. Trusted cleanup will complete account deletion.',
+-  })
+-})
+\ No newline at end of file
++if (import.meta.main) Deno.serve(createHandler());
+diff --git a/supabase/functions/export-chat-account/index.ts b/supabase/functions/export-chat-account/index.ts
+index 964036a..343a2a4 100644
+--- a/supabase/functions/export-chat-account/index.ts
++++ b/supabase/functions/export-chat-account/index.ts
+@@ -1,167 +1,313 @@
+-import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
++import { createClient, type SupabaseClient } from "@supabase/supabase-js";
++import {
++  authTimeFromJwt,
++  exceedsExportRowLimit,
++  hasRecentAuthentication,
++} from "../_shared/account-lifecycle.ts";
+ 
+ const corsHeaders = {
+-  'Access-Control-Allow-Origin': '*',
+-  'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',
+-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+-}
+-const MAX_AUTH_AGE_SECONDS = 10 * 60
+-const PAGE_SIZE = 500
+-const MAX_ROWS_PER_COLLECTION = 20_000
++  "Access-Control-Allow-Origin": "*",
++  "Access-Control-Allow-Headers":
++    "authorization, apikey, content-type, x-client-info",
++  "Access-Control-Allow-Methods": "POST, OPTIONS",
++};
++const MAX_AUTH_AGE_SECONDS = 10 * 60;
++const PAGE_SIZE = 500;
++const MAX_ROWS_PER_COLLECTION = 20_000;
+ const EXPORT_COLUMNS: Record<string, string> = {
+-  chat_profiles: 'user_id,username,display_name,discoverable,created_at,updated_at,show_online_status,show_last_seen,deleted_at,allow_friend_requests',
+-  chat_members: 'conversation_id,user_id,joined_at,role,last_read_at,archived_at',
+-  chat_friend_requests: 'id,sender_id,recipient_id,status,created_at,responded_at',
+-  chat_friendships: 'user_low,user_high,created_at',
+-  chat_blocks: 'blocker_id,blocked_id,created_at',
+-  chat_notifications: 'id,user_id,category,event_type,title,body,conversation_id,related_id,created_at,read_at',
+-  chat_notification_preferences: 'user_id,messages_enabled,friends_enabled,groups_enabled,moderation_enabled,updated_at',
+-  chat_presence: 'user_id,last_seen_at',
+-  chat_message_reactions: 'id,message_id,conversation_id,user_id,emoji,created_at',
+-  chat_message_pins: 'id,conversation_id,message_id,pinned_by,pinned_at',
+-  chat_attachments: 'id,conversation_id,uploader_id,original_name,mime_type,byte_size,status,created_at,uploaded_at',
+-  chat_group_invitations: 'id,conversation_id,inviter_id,invitee_id,status,created_at,responded_at',
+-  chat_group_reports: 'id,conversation_id,reporter_id,reported_user_id,message_id,category,details,status,created_at',
+-  chat_group_moderation_events: 'id,conversation_id,actor_id,report_id,target_user_id,action,note,created_at',
+-  chat_messages: 'id,conversation_id,sender_id,client_message_id,body,created_at,reply_to_message_id,edited_at,is_deleted',
+-}
++  chat_profiles:
++    "user_id,username,display_name,discoverable,created_at,updated_at,show_online_status,show_last_seen,deleted_at,allow_friend_requests",
++  chat_members:
++    "conversation_id,user_id,joined_at,role,last_read_at,archived_at",
++  chat_friend_requests:
++    "id,sender_id,recipient_id,status,created_at,responded_at",
++  chat_friendships: "user_low,user_high,created_at",
++  chat_blocks: "blocker_id,blocked_id,created_at",
++  chat_notifications:
++    "id,user_id,category,event_type,title,body,conversation_id,related_id,created_at,read_at",
++  chat_notification_preferences:
++    "user_id,messages_enabled,friends_enabled,groups_enabled,moderation_enabled,updated_at",
++  chat_presence: "user_id,last_seen_at",
++  chat_message_reactions:
++    "id,message_id,conversation_id,user_id,emoji,created_at",
++  chat_message_pins: "id,conversation_id,message_id,pinned_by,pinned_at",
++  chat_attachments:
++    "id,conversation_id,uploader_id,original_name,mime_type,byte_size,status,created_at,uploaded_at",
++  chat_group_invitations:
++    "id,conversation_id,inviter_id,invitee_id,status,created_at,responded_at",
++  chat_group_reports:
++    "id,conversation_id,reporter_id,reported_user_id,message_id,category,details,status,created_at",
++  chat_group_moderation_events:
++    "id,conversation_id,actor_id,report_id,target_user_id,action,note,created_at",
++  chat_messages:
++    "id,conversation_id,sender_id,client_message_id,body,created_at,reply_to_message_id,edited_at,is_deleted",
++};
+ const ORDER_COLUMNS: Record<string, string[]> = {
+-  chat_profiles: ['user_id'], chat_members: ['conversation_id'],
+-  chat_friendships: ['user_low', 'user_high'], chat_blocks: ['blocker_id', 'blocked_id'],
+-  chat_notification_preferences: ['user_id'], chat_presence: ['user_id'],
+-}
+-type Row = Record<string, unknown>
++  chat_profiles: ["user_id"],
++  chat_members: ["conversation_id"],
++  chat_friendships: ["user_low", "user_high"],
++  chat_blocks: ["blocker_id", "blocked_id"],
++  chat_notification_preferences: ["user_id"],
++  chat_presence: ["user_id"],
++};
++type Row = Record<string, unknown>;
+ function json(status: number, body: Row) {
+   return new Response(JSON.stringify(body), {
+     status,
+-    headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store, max-age=0' },
+-  })
++    headers: {
++      ...corsHeaders,
++      "Content-Type": "application/json",
++      "Cache-Control": "private, no-store, max-age=0",
++    },
++  });
+ }
+-function authTimeFromJwt(token: string): number | null {
+-  try {
+-    const payload = token.split('.')[1]
+-    if (!payload) return null
+-    const normalized = payload.replace(/-/g, '+').replace(/_/g, '/')
+-    const decoded = JSON.parse(atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=')))
+-    return typeof decoded.auth_time === 'number' ? decoded.auth_time : null
+-  } catch { return null }
+-}
+-async function allRows(admin: SupabaseClient, table: string, column: string, value: string): Promise<Row[]> {
+-  const result: Row[] = []
+-  for (let offset = 0; ; offset += PAGE_SIZE) {
+-    let query = admin.from(table).select(EXPORT_COLUMNS[table]).eq(column, value)
+-    for (const orderColumn of ORDER_COLUMNS[table] ?? ['id']) query = query.order(orderColumn, { ascending: true })
+-    const { data, error } = await query.range(offset, offset + PAGE_SIZE - 1)
+-    if (error) throw new Error(`export_query_failed:${table}`)
+-    result.push(...((data ?? []) as unknown as Row[]))
+-    if (result.length > MAX_ROWS_PER_COLLECTION) throw new Error(`export_limit_exceeded:${table}`)
+-    if (!data || data.length < PAGE_SIZE) return result
++async function allRows(
++  admin: SupabaseClient,
++  table: string,
++  column: string,
++  value: string,
++): Promise<Row[]> {
++  const result: Row[] = [];
++  for (let offset = 0;; offset += PAGE_SIZE) {
++    let query = admin.from(table).select(EXPORT_COLUMNS[table]).eq(
++      column,
++      value,
++    );
++    for (const orderColumn of ORDER_COLUMNS[table] ?? ["id"]) {
++      query = query.order(orderColumn, { ascending: true });
++    }
++    const { data, error } = await query.range(offset, offset + PAGE_SIZE - 1);
++    if (error) throw new Error(`export_query_failed:${table}`);
++    result.push(...((data ?? []) as unknown as Row[]));
++    if (exceedsExportRowLimit(result.length, MAX_ROWS_PER_COLLECTION)) {
++      throw new Error(`export_limit_exceeded:${table}`);
++    }
++    if (!data || data.length < PAGE_SIZE) return result;
+   }
+ }
+-async function rowsForEither(admin: SupabaseClient, table: string, first: string, second: string, userId: string) {
+-  const [a, b] = await Promise.all([allRows(admin, table, first, userId), allRows(admin, table, second, userId)])
+-  const merged = [...a, ...b]
+-  const key = (row: Row) => String(row.id ?? `${row[first]}:${row[second]}`)
+-  return [...new Map(merged.map((row) => [key(row), row])).values()]
++async function rowsForEither(
++  admin: SupabaseClient,
++  table: string,
++  first: string,
++  second: string,
++  userId: string,
++) {
++  const [a, b] = await Promise.all([
++    allRows(admin, table, first, userId),
++    allRows(admin, table, second, userId),
++  ]);
++  const merged = [...a, ...b];
++  const key = (row: Row) => String(row.id ?? `${row[first]}:${row[second]}`);
++  return [...new Map(merged.map((row) => [key(row), row])).values()];
+ }
+ 
+-Deno.serve(async (request: Request) => {
+-  if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
+-  if (request.method !== 'POST') return json(405, { error: 'method_not_allowed' })
+-  const token = (request.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '')
+-  if (!token) return json(401, { error: 'authentication_required' })
+-  const authTime = authTimeFromJwt(token)
+-  const now = Math.floor(Date.now() / 1000)
+-  if (!authTime || authTime > now + 60 || now - authTime > MAX_AUTH_AGE_SECONDS) return json(401, { error: 'recent_sign_in_required' })
+-
+-  const url = Deno.env.get('SUPABASE_URL')
+-  const publishableKey = Deno.env.get('SUPABASE_ANON_KEY')
+-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+-  if (!url || !publishableKey || !serviceKey) return json(503, { error: 'export_service_not_configured' })
+-  const userClient = createClient(url, publishableKey, { auth: { persistSession: false, autoRefreshToken: false } })
+-  const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } })
+-  const { data: authData, error: authError } = await userClient.auth.getUser(token)
+-  const user = authData.user
+-  if (authError || !user || user.is_anonymous) return json(401, { error: 'valid_account_session_required' })
+-  const userId = user.id
+-
+-  const { data: auditId, error: auditError } = await admin.rpc('chat_claim_data_export_slot', { p_user_id: userId })
+-  if (auditError) {
+-    if (auditError.message?.includes('export_rate_limited')) return json(429, { error: 'export_rate_limited', retry_after_seconds: 600 })
+-    return json(503, { error: 'export_audit_unavailable' })
+-  }
+-  if (typeof auditId !== 'string') return json(503, { error: 'export_audit_unavailable' })
++export function createHandler(deps: {
++  env: Pick<typeof Deno.env, "get">;
++  createClient: typeof createClient;
++  now: () => number;
++  fetch: typeof fetch;
++} = {
++  env: Deno.env,
++  createClient,
++  now: () => Date.now(),
++  fetch: globalThis.fetch,
++}) {
++  return async (request: Request) => {
++    if (request.method === "OPTIONS") {
++      return new Response("ok", { headers: corsHeaders });
++    }
++    if (request.method !== "POST") {
++      return json(405, { error: "method_not_allowed" });
++    }
++    const token = (request.headers.get("Authorization") ?? "").replace(
++      /^Bearer\s+/i,
++      "",
++    );
++    if (!token) return json(401, { error: "authentication_required" });
++    const authTime = authTimeFromJwt(token);
++    const now = Math.floor(deps.now() / 1000);
++    if (!hasRecentAuthentication(authTime, now, MAX_AUTH_AGE_SECONDS)) {
++      return json(401, { error: "recent_sign_in_required" });
++    }
+ 
+-  try {
+-    const [profile, memberships, friendRequests, friendships, blocks, notifications,
+-      notificationPreferences, presence, reactions, pins, attachments, invitations,
+-      reports, moderationEvents, authoredMessages] = await Promise.all([
+-      allRows(admin, 'chat_profiles', 'user_id', userId),
+-      allRows(admin, 'chat_members', 'user_id', userId),
+-      rowsForEither(admin, 'chat_friend_requests', 'sender_id', 'recipient_id', userId),
+-      rowsForEither(admin, 'chat_friendships', 'user_low', 'user_high', userId),
+-      rowsForEither(admin, 'chat_blocks', 'blocker_id', 'blocked_id', userId),
+-      allRows(admin, 'chat_notifications', 'user_id', userId),
+-      allRows(admin, 'chat_notification_preferences', 'user_id', userId),
+-      allRows(admin, 'chat_presence', 'user_id', userId),
+-      allRows(admin, 'chat_message_reactions', 'user_id', userId),
+-      allRows(admin, 'chat_message_pins', 'pinned_by', userId),
+-      allRows(admin, 'chat_attachments', 'uploader_id', userId),
+-      rowsForEither(admin, 'chat_group_invitations', 'inviter_id', 'invitee_id', userId),
+-      allRows(admin, 'chat_group_reports', 'reporter_id', userId),
+-      allRows(admin, 'chat_group_moderation_events', 'actor_id', userId),
+-      allRows(admin, 'chat_messages', 'sender_id', userId),
+-    ])
+-    const conversationIds = [...new Set(memberships.map((row) => String(row.conversation_id)).filter(Boolean))]
+-    const conversations: Row[] = []
+-    for (let offset = 0; offset < conversationIds.length; offset += 100) {
+-      const ids = conversationIds.slice(offset, offset + 100)
+-      const { data, error } = await admin.from('chat_conversations')
+-        .select('id,kind,created_by,created_at,title,description,closed_at,closed_by')
+-        .in('id', ids)
+-      if (error) throw new Error('export_query_failed:chat_conversations')
+-      conversations.push(...(data ?? []))
++    const url = deps.env.get("SUPABASE_URL");
++    const publishableKey = deps.env.get("SUPABASE_ANON_KEY");
++    const serviceKey = deps.env.get("SUPABASE_SERVICE_ROLE_KEY");
++    if (!url || !publishableKey || !serviceKey) {
++      return json(503, { error: "export_service_not_configured" });
++    }
++    const userClient = deps.createClient(url, publishableKey, {
++      auth: { persistSession: false, autoRefreshToken: false },
++    });
++    const admin = deps.createClient(url, serviceKey, {
++      auth: { persistSession: false, autoRefreshToken: false },
++    });
++    const { data: authData, error: authError } = await userClient.auth.getUser(
++      token,
++    );
++    const user = authData.user;
++    if (authError || !user || user.is_anonymous) {
++      return json(401, { error: "valid_account_session_required" });
+     }
++    const userId = user.id;
+ 
+-    const data = {
+-      profile, memberships, conversations, authored_messages: authoredMessages,
+-      friend_requests: friendRequests, friendships, blocks, notifications,
+-      notification_preferences: notificationPreferences, presence, reactions, pins,
+-      uploaded_attachment_metadata: attachments, group_invitations: invitations,
+-      reports_submitted: reports, moderation_actions_authored: moderationEvents,
++    const { data: auditId, error: auditError } = await admin.rpc(
++      "chat_claim_data_export_slot",
++      { p_user_id: userId },
++    );
++    if (auditError) {
++      if (auditError.message?.includes("export_rate_limited")) {
++        return json(429, {
++          error: "export_rate_limited",
++          retry_after_seconds: 600,
++        });
++      }
++      return json(503, { error: "export_audit_unavailable" });
+     }
+-    const rowCounts = Object.fromEntries(Object.entries(data).map(([key, value]) => [key, value.length]))
+-    const { error: receiptError } = await admin.from('chat_data_export_events')
+-      .update({ row_counts: rowCounts }).eq('id', auditId)
+-    if (receiptError) throw new Error('export_audit_receipt_failed')
+-    const document = {
+-      manifest: {
+-        product: 'Vendrith Chat', schema_version: 1, exported_at: new Date().toISOString(),
+-        subject: { auth_user_id: userId, email: user.email ?? null },
+-        scope: 'Chat-owned personal data only. Messages authored by other participants, their private profile data, Auth credentials, and private attachment bytes are excluded.',
+-        omitted: [
+-          'Other participants’ messages and private profile data',
+-          'Password hashes, access/refresh tokens, signing keys, and service credentials',
+-          'Private attachment bytes, internal Storage object paths, and signed download URLs',
+-          'Incoming moderation evidence authored by other users',
+-          'World of Vendrith game/editor/runtime records',
+-        ],
+-      },
+-      data,
++    if (typeof auditId !== "string") {
++      return json(503, { error: "export_audit_unavailable" });
+     }
+-    const date = new Date().toISOString().slice(0, 10)
+-    return new Response(JSON.stringify(document, null, 2), {
+-      status: 200,
+-      headers: {
+-        ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8',
+-        'Content-Disposition': `attachment; filename="vendrith-chat-export-${date}.json"`,
+-        'Cache-Control': 'private, no-store, max-age=0', 'Pragma': 'no-cache',
+-      },
+-    })
+-  } catch (cause) {
+-    const message = cause instanceof Error ? cause.message : 'export_failed'
+-    const category = message.startsWith('export_limit_exceeded:') ? 'export_limit_exceeded' : 'export_unavailable'
+-    console.error(JSON.stringify({ event: 'chat_personal_export_failed', category, at: new Date().toISOString() }))
+-    return json(503, { error: category })
+-  }
+-})
+\ No newline at end of file
++
++    try {
++      const [
++        profile,
++        memberships,
++        friendRequests,
++        friendships,
++        blocks,
++        notifications,
++        notificationPreferences,
++        presence,
++        reactions,
++        pins,
++        attachments,
++        invitations,
++        reports,
++        moderationEvents,
++        authoredMessages,
++      ] = await Promise.all([
++        allRows(admin, "chat_profiles", "user_id", userId),
++        allRows(admin, "chat_members", "user_id", userId),
++        rowsForEither(
++          admin,
++          "chat_friend_requests",
++          "sender_id",
++          "recipient_id",
++          userId,
++        ),
++        rowsForEither(
++          admin,
++          "chat_friendships",
++          "user_low",
++          "user_high",
++          userId,
++        ),
++        rowsForEither(admin, "chat_blocks", "blocker_id", "blocked_id", userId),
++        allRows(admin, "chat_notifications", "user_id", userId),
++        allRows(admin, "chat_notification_preferences", "user_id", userId),
++        allRows(admin, "chat_presence", "user_id", userId),
++        allRows(admin, "chat_message_reactions", "user_id", userId),
++        allRows(admin, "chat_message_pins", "pinned_by", userId),
++        allRows(admin, "chat_attachments", "uploader_id", userId),
++        rowsForEither(
++          admin,
++          "chat_group_invitations",
++          "inviter_id",
++          "invitee_id",
++          userId,
++        ),
++        allRows(admin, "chat_group_reports", "reporter_id", userId),
++        allRows(admin, "chat_group_moderation_events", "actor_id", userId),
++        allRows(admin, "chat_messages", "sender_id", userId),
++      ]);
++      const conversationIds = [
++        ...new Set(
++          memberships.map((row) => String(row.conversation_id)).filter(Boolean),
++        ),
++      ];
++      const conversations: Row[] = [];
++      for (let offset = 0; offset < conversationIds.length; offset += 100) {
++        const ids = conversationIds.slice(offset, offset + 100);
++        const { data, error } = await admin.from("chat_conversations")
++          .select(
++            "id,kind,created_by,created_at,title,description,closed_at,closed_by",
++          )
++          .in("id", ids);
++        if (error) throw new Error("export_query_failed:chat_conversations");
++        conversations.push(...(data ?? []));
++      }
++
++      const data = {
++        profile,
++        memberships,
++        conversations,
++        authored_messages: authoredMessages,
++        friend_requests: friendRequests,
++        friendships,
++        blocks,
++        notifications,
++        notification_preferences: notificationPreferences,
++        presence,
++        reactions,
++        pins,
++        uploaded_attachment_metadata: attachments,
++        group_invitations: invitations,
++        reports_submitted: reports,
++        moderation_actions_authored: moderationEvents,
++      };
++      const rowCounts = Object.fromEntries(
++        Object.entries(data).map(([key, value]) => [key, value.length]),
++      );
++      const { error: receiptError } = await admin.from(
++        "chat_data_export_events",
++      )
++        .update({ row_counts: rowCounts }).eq("id", auditId);
++      if (receiptError) throw new Error("export_audit_receipt_failed");
++      const document = {
++        manifest: {
++          product: "Vendrith Chat",
++          schema_version: 1,
++          exported_at: new Date(deps.now()).toISOString(),
++          subject: { auth_user_id: userId, email: user.email ?? null },
++          scope:
++            "Chat-owned personal data only. Messages authored by other participants, their private profile data, Auth credentials, and private attachment bytes are excluded.",
++          omitted: [
++            "Other participants’ messages and private profile data",
++            "Password hashes, access/refresh tokens, signing keys, and service credentials",
++            "Private attachment bytes, internal Storage object paths, and signed download URLs",
++            "Incoming moderation evidence authored by other users",
++            "World of Vendrith game/editor/runtime records",
++          ],
++        },
++        data,
++      };
++      const date = new Date(deps.now()).toISOString().slice(0, 10);
++      return new Response(JSON.stringify(document, null, 2), {
++        status: 200,
++        headers: {
++          ...corsHeaders,
++          "Content-Type": "application/json; charset=utf-8",
++          "Content-Disposition":
++            `attachment; filename="vendrith-chat-export-${date}.json"`,
++          "Cache-Control": "private, no-store, max-age=0",
++          "Pragma": "no-cache",
++        },
++      });
++    } catch (cause) {
++      const message = cause instanceof Error ? cause.message : "export_failed";
++      const category = message.startsWith("export_limit_exceeded:")
++        ? "export_limit_exceeded"
++        : "export_unavailable";
++      console.error(
++        JSON.stringify({
++          event: "chat_personal_export_failed",
++          category,
++          at: new Date(deps.now()).toISOString(),
++        }),
++      );
++      return json(503, { error: category });
++    }
++  };
++}
++
++if (import.meta.main) Deno.serve(createHandler());
+diff --git a/supabase/functions/process-chat-account-deletions/index.ts b/supabase/functions/process-chat-account-deletions/index.ts
+index cca232e..be34976 100644
+--- a/supabase/functions/process-chat-account-deletions/index.ts
++++ b/supabase/functions/process-chat-account-deletions/index.ts
+@@ -1,133 +1,251 @@
+-import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
++import { createClient, type SupabaseClient } from "@supabase/supabase-js";
++import {
++  deletionBlockReason,
++  deletionRetrySeconds,
++  normalizeBatchSize,
++  safeEqual,
++  uniqueStoragePaths,
++} from "../_shared/account-lifecycle.ts";
+ 
+-const corsHeaders = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, x-worker-secret', 'Access-Control-Allow-Methods': 'POST, OPTIONS' }
+-const ATTACHMENT_BUCKET = 'vendrith-chat-attachments'
+-const AVATAR_BUCKET = 'vendrith-chat-avatars'
+-type Job = { user_id: string; attempts: number }
+-type StoragePath = { object_path: string }
++const corsHeaders = {
++  "Access-Control-Allow-Origin": "*",
++  "Access-Control-Allow-Headers": "content-type, x-worker-secret",
++  "Access-Control-Allow-Methods": "POST, OPTIONS",
++};
++const ATTACHMENT_BUCKET = "vendrith-chat-attachments";
++const AVATAR_BUCKET = "vendrith-chat-avatars";
++type Job = { user_id: string; attempts: number };
++type StoragePath = { object_path: string };
+ function json(status: number, body: Record<string, unknown>) {
+-  return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
++  return new Response(JSON.stringify(body), {
++    status,
++    headers: {
++      ...corsHeaders,
++      "Content-Type": "application/json",
++      "Cache-Control": "no-store",
++    },
++  });
+ }
+-function safeEqual(a: string, b: string) {
+-  if (a.length !== b.length) return false
+-  let mismatch = 0
+-  for (let i = 0; i < a.length; i++) mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i)
+-  return mismatch === 0
+-}
+-async function removePaths(admin: SupabaseClient, bucket: string, paths: string[]) {
+-  const unique = [...new Set(paths.filter(Boolean))]
++async function removePaths(
++  admin: SupabaseClient,
++  bucket: string,
++  paths: string[],
++) {
++  const unique = uniqueStoragePaths(paths);
+   for (let i = 0; i < unique.length; i += 100) {
+-    const { error } = await admin.storage.from(bucket).remove(unique.slice(i, i + 100))
+-    if (error) throw new Error(`storage_cleanup_failed:${bucket}`)
++    const { error } = await admin.storage.from(bucket).remove(
++      unique.slice(i, i + 100),
++    );
++    if (error) throw new Error(`storage_cleanup_failed:${bucket}`);
+   }
+ }
+-async function processJob(admin: SupabaseClient, job: Job) {
+-  const userId = job.user_id
+-  const { data: refs, error: guardError } = await admin.rpc('chat_deletion_world_reference_tables', { p_user_id: userId })
+-  if (guardError) throw new Error('cross_product_safety_check_failed')
+-  if (Array.isArray(refs) && refs.length) {
+-    await admin.from('chat_account_deletion_jobs').update({
+-      status: 'blocked', last_error: 'shared_auth_identity_has_world_data', locked_at: null, locked_by: null, updated_at: new Date().toISOString(),
+-    }).eq('user_id', userId)
+-    return 'blocked'
++async function processJob(admin: SupabaseClient, job: Job, now: () => number) {
++  const userId = job.user_id;
++  const { data: refs, error: guardError } = await admin.rpc(
++    "chat_deletion_world_reference_tables",
++    { p_user_id: userId },
++  );
++  if (guardError) throw new Error("cross_product_safety_check_failed");
++  if (
++    deletionBlockReason(Array.isArray(refs) ? refs.length : 0, 0) ===
++      "shared_auth_identity_has_world_data"
++  ) {
++    await admin.from("chat_account_deletion_jobs").update({
++      status: "blocked",
++      last_error: "shared_auth_identity_has_world_data",
++      locked_at: null,
++      locked_by: null,
++      updated_at: new Date(now()).toISOString(),
++    }).eq("user_id", userId);
++    return "blocked";
+   }
+ 
+-  const { data: ownedGroups, error: groupError } = await admin.from('chat_members')
+-    .select('conversation_id,chat_conversations!inner(kind)').eq('user_id', userId)
+-    .eq('role', 'owner').eq('chat_conversations.kind', 'group')
+-  if (groupError) throw new Error('group_ownership_check_failed')
+-  if ((ownedGroups ?? []).length) {
+-    await admin.from('chat_account_deletion_jobs').update({
+-      status: 'blocked', last_error: 'group_ownership_transfer_required', locked_at: null, locked_by: null, updated_at: new Date().toISOString(),
+-    }).eq('user_id', userId)
+-    return 'blocked'
++  const { data: ownedGroups, error: groupError } = await admin.from(
++    "chat_members",
++  )
++    .select("conversation_id,chat_conversations!inner(kind)").eq(
++      "user_id",
++      userId,
++    )
++    .eq("role", "owner").eq("chat_conversations.kind", "group");
++  if (groupError) throw new Error("group_ownership_check_failed");
++  if (
++    deletionBlockReason(0, (ownedGroups ?? []).length) ===
++      "group_ownership_transfer_required"
++  ) {
++    await admin.from("chat_account_deletion_jobs").update({
++      status: "blocked",
++      last_error: "group_ownership_transfer_required",
++      locked_at: null,
++      locked_by: null,
++      updated_at: new Date(now()).toISOString(),
++    }).eq("user_id", userId);
++    return "blocked";
+   }
+ 
+-  const tombstoneUsername = `deleted_${userId.replaceAll('-', '').slice(0, 12)}`
+-  const tombstoneAt = new Date().toISOString()
+-  const { error: tombstoneError } = await admin.from('chat_profiles').upsert({
+-    user_id: userId, username: tombstoneUsername, display_name: 'Deleted account',
+-    discoverable: false, show_online_status: false, show_last_seen: false,
+-    deleted_at: tombstoneAt, updated_at: tombstoneAt,
+-  }, { onConflict: 'user_id' })
+-  if (tombstoneError) throw new Error('profile_tombstone_failed')
+-  const { data: profile, error: profileError } = await admin.from('chat_profiles')
+-    .select('avatar_path').eq('user_id', userId).maybeSingle()
+-  if (profileError) throw new Error('profile_inventory_failed')
+-  if (profile?.avatar_path && profile.avatar_path.startsWith(`profiles/${userId}/`)) {
+-    await removePaths(admin, AVATAR_BUCKET, [profile.avatar_path])
++  const tombstoneUsername = `deleted_${
++    userId.replaceAll("-", "").slice(0, 12)
++  }`;
++  const tombstoneAt = new Date(now()).toISOString();
++  const { error: tombstoneError } = await admin.from("chat_profiles").upsert({
++    user_id: userId,
++    username: tombstoneUsername,
++    display_name: "Deleted account",
++    discoverable: false,
++    show_online_status: false,
++    show_last_seen: false,
++    deleted_at: tombstoneAt,
++    updated_at: tombstoneAt,
++  }, { onConflict: "user_id" });
++  if (tombstoneError) throw new Error("profile_tombstone_failed");
++  const { data: profile, error: profileError } = await admin.from(
++    "chat_profiles",
++  )
++    .select("avatar_path").eq("user_id", userId).maybeSingle();
++  if (profileError) throw new Error("profile_inventory_failed");
++  if (
++    profile?.avatar_path &&
++    profile.avatar_path.startsWith(`profiles/${userId}/`)
++  ) {
++    await removePaths(admin, AVATAR_BUCKET, [profile.avatar_path]);
+   }
+ 
+-  const attachmentPaths: string[] = []
+-  for (let offset = 0; ; offset += 500) {
+-    const { data: attachments, error: attachmentError } = await admin.from('chat_attachments')
+-      .select('object_path').eq('uploader_id', userId).order('id', { ascending: true })
+-      .range(offset, offset + 499)
+-    if (attachmentError) throw new Error('attachment_inventory_failed')
+-    attachmentPaths.push(...(attachments ?? []).map((row: StoragePath) => row.object_path))
+-    if (!attachments || attachments.length < 500) break
+-    if (attachmentPaths.length > 20000) throw new Error('attachment_inventory_limit_exceeded')
++  const attachmentPaths: string[] = [];
++  for (let offset = 0;; offset += 500) {
++    const { data: attachments, error: attachmentError } = await admin.from(
++      "chat_attachments",
++    )
++      .select("object_path").eq("uploader_id", userId).order("id", {
++        ascending: true,
++      })
++      .range(offset, offset + 499);
++    if (attachmentError) throw new Error("attachment_inventory_failed");
++    attachmentPaths.push(
++      ...(attachments ?? []).map((row: StoragePath) => row.object_path),
++    );
++    if (!attachments || attachments.length < 500) break;
++    if (attachmentPaths.length > 20000) {
++      throw new Error("attachment_inventory_limit_exceeded");
++    }
+   }
+-  await removePaths(admin, ATTACHMENT_BUCKET, attachmentPaths)
++  await removePaths(admin, ATTACHMENT_BUCKET, attachmentPaths);
+ 
+   const cleanup = await Promise.all([
+-    admin.from('chat_attachments').delete().eq('uploader_id', userId),
+-    admin.from('chat_notifications').delete().or(`user_id.eq.${userId},actor_id.eq.${userId}`),
+-    admin.from('chat_notification_preferences').delete().eq('user_id', userId),
+-    admin.from('chat_friend_requests').delete().or(`sender_id.eq.${userId},recipient_id.eq.${userId}`),
+-    admin.from('chat_friendships').delete().or(`user_low.eq.${userId},user_high.eq.${userId}`),
+-    admin.from('chat_blocks').delete().or(`blocker_id.eq.${userId},blocked_id.eq.${userId}`),
+-    admin.from('chat_presence').delete().eq('user_id', userId),
+-    admin.from('chat_message_reactions').delete().eq('user_id', userId),
+-    admin.from('chat_message_pins').delete().eq('pinned_by', userId),
+-    admin.from('chat_group_invitations').delete().or(`inviter_id.eq.${userId},invitee_id.eq.${userId}`),
+-    admin.from('chat_members').delete().eq('user_id', userId),
+-  ])
+-  if (cleanup.some((result) => result.error)) throw new Error('account_data_cleanup_failed')
++    admin.from("chat_attachments").delete().eq("uploader_id", userId),
++    admin.from("chat_notifications").delete().or(
++      `user_id.eq.${userId},actor_id.eq.${userId}`,
++    ),
++    admin.from("chat_notification_preferences").delete().eq("user_id", userId),
++    admin.from("chat_friend_requests").delete().or(
++      `sender_id.eq.${userId},recipient_id.eq.${userId}`,
++    ),
++    admin.from("chat_friendships").delete().or(
++      `user_low.eq.${userId},user_high.eq.${userId}`,
++    ),
++    admin.from("chat_blocks").delete().or(
++      `blocker_id.eq.${userId},blocked_id.eq.${userId}`,
++    ),
++    admin.from("chat_presence").delete().eq("user_id", userId),
++    admin.from("chat_message_reactions").delete().eq("user_id", userId),
++    admin.from("chat_message_pins").delete().eq("pinned_by", userId),
++    admin.from("chat_group_invitations").delete().or(
++      `inviter_id.eq.${userId},invitee_id.eq.${userId}`,
++    ),
++    admin.from("chat_members").delete().eq("user_id", userId),
++  ]);
++  if (cleanup.some((result) => result.error)) {
++    throw new Error("account_data_cleanup_failed");
++  }
+ 
+-  const { error: authDeleteError } = await admin.auth.admin.deleteUser(userId)
+-  if (authDeleteError && !/not found|does not exist/i.test(authDeleteError.message)) throw new Error('auth_user_deletion_failed')
+-  const completedAt = new Date().toISOString()
+-  const { error: completeError } = await admin.from('chat_account_deletion_jobs').update({
+-    status: 'completed', completed_at: completedAt, updated_at: completedAt,
+-    last_error: null, locked_at: null, locked_by: null,
+-  }).eq('user_id', userId)
+-  if (completeError) throw new Error('deletion_receipt_update_failed')
+-  return 'completed'
++  const { error: authDeleteError } = await admin.auth.admin.deleteUser(userId);
++  if (
++    authDeleteError &&
++    !/not found|does not exist/i.test(authDeleteError.message)
++  ) throw new Error("auth_user_deletion_failed");
++  const completedAt = new Date(now()).toISOString();
++  const { error: completeError } = await admin.from(
++    "chat_account_deletion_jobs",
++  ).update({
++    status: "completed",
++    completed_at: completedAt,
++    updated_at: completedAt,
++    last_error: null,
++    locked_at: null,
++    locked_by: null,
++  }).eq("user_id", userId);
++  if (completeError) throw new Error("deletion_receipt_update_failed");
++  return "completed";
+ }
+ 
+-Deno.serve(async (request: Request) => {
+-  if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
+-  if (request.method !== 'POST') return json(405, { error: 'method_not_allowed' })
+-  const expected = Deno.env.get('CHAT_DELETION_WORKER_SECRET') ?? ''
+-  const supplied = request.headers.get('x-worker-secret') ?? ''
+-  if (expected.length < 32 || !safeEqual(supplied, expected)) return json(401, { error: 'worker_authentication_failed' })
+-  const url = Deno.env.get('SUPABASE_URL')
+-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+-  if (!url || !serviceKey) return json(503, { error: 'worker_not_configured' })
+-  const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } })
+-  let batchSize = 10
+-  try {
+-    const body = await request.json().catch(() => ({}))
+-    if (typeof body.batch_size === 'number') batchSize = Math.max(1, Math.min(25, Math.floor(body.batch_size)))
+-  } catch { /* use bounded default */ }
+-  const { data: jobs, error: claimError } = await admin.rpc('chat_claim_account_deletion_jobs', { p_limit: batchSize })
+-  if (claimError) return json(503, { error: 'job_claim_failed' })
+-  const results: Array<{ status: string }> = []
+-  for (const job of (jobs ?? []) as Job[]) {
++export function createHandler(deps: {
++  env: Pick<typeof Deno.env, "get">;
++  createClient: typeof createClient;
++  now: () => number;
++  fetch: typeof fetch;
++} = {
++  env: Deno.env,
++  createClient,
++  now: () => Date.now(),
++  fetch: globalThis.fetch,
++}) {
++  return async (request: Request) => {
++    if (request.method === "OPTIONS") {
++      return new Response("ok", { headers: corsHeaders });
++    }
++    if (request.method !== "POST") {
++      return json(405, { error: "method_not_allowed" });
++    }
++    const expected = deps.env.get("CHAT_DELETION_WORKER_SECRET") ?? "";
++    const supplied = request.headers.get("x-worker-secret") ?? "";
++    if (expected.length < 32 || !safeEqual(supplied, expected)) {
++      return json(401, { error: "worker_authentication_failed" });
++    }
++    const url = deps.env.get("SUPABASE_URL");
++    const serviceKey = deps.env.get("SUPABASE_SERVICE_ROLE_KEY");
++    if (!url || !serviceKey) {
++      return json(503, { error: "worker_not_configured" });
++    }
++    const admin = deps.createClient(url, serviceKey, {
++      auth: { persistSession: false, autoRefreshToken: false },
++    });
++    let batchSize = 10;
+     try {
+-      results.push({ status: await processJob(admin, job) })
+-    } catch (cause) {
+-      const code = cause instanceof Error ? cause.message : 'deletion_failed'
+-      const retrySeconds = Math.min(3600, 30 * (2 ** Math.min(job.attempts, 7)))
+-      await admin.from('chat_account_deletion_jobs').update({
+-        status: 'failed', last_error: code.slice(0, 120),
+-        next_attempt_at: new Date(Date.now() + retrySeconds * 1000).toISOString(),
+-        locked_at: null, locked_by: null, updated_at: new Date().toISOString(),
+-      }).eq('user_id', job.user_id)
+-      console.error(JSON.stringify({ event: 'chat_account_deletion_job_failed', category: code.split(':')[0], attempt: job.attempts }))
+-      results.push({ status: 'retry_scheduled' })
++      const body = await request.json().catch(() => ({}));
++      batchSize = normalizeBatchSize(body.batch_size, 10);
++    } catch { /* use bounded default */ }
++    const { data: jobs, error: claimError } = await admin.rpc(
++      "chat_claim_account_deletion_jobs",
++      { p_limit: batchSize },
++    );
++    if (claimError) return json(503, { error: "job_claim_failed" });
++    const results: Array<{ status: string }> = [];
++    for (const job of (jobs ?? []) as Job[]) {
++      try {
++        results.push({ status: await processJob(admin, job, deps.now) });
++      } catch (cause) {
++        const code = cause instanceof Error ? cause.message : "deletion_failed";
++        const retrySeconds = deletionRetrySeconds(job.attempts);
++        await admin.from("chat_account_deletion_jobs").update({
++          status: "failed",
++          last_error: code.slice(0, 120),
++          next_attempt_at: new Date(deps.now() + retrySeconds * 1000)
++            .toISOString(),
++          locked_at: null,
++          locked_by: null,
++          updated_at: new Date(deps.now()).toISOString(),
++        }).eq("user_id", job.user_id);
++        console.error(
++          JSON.stringify({
++            event: "chat_account_deletion_job_failed",
++            category: code.split(":")[0],
++            attempt: job.attempts,
++          }),
++        );
++        results.push({ status: "retry_scheduled" });
++      }
+     }
+-  }
+-  return json(200, { claimed: jobs?.length ?? 0, results })
+-})
+\ No newline at end of file
++    return json(200, { claimed: jobs?.length ?? 0, results });
++  };
++}
++
++if (import.meta.main) Deno.serve(createHandler());
+diff --git a/tsconfig.json b/tsconfig.json
+index 8ca3e58..02becd4 100644
+--- a/tsconfig.json
++++ b/tsconfig.json
+@@ -16,5 +16,5 @@
+     "plugins": [{ "name": "next" }]
+   },
+   "include": ["next-env.d.ts", ".next/types/**/*.ts", "**/*.ts", "**/*.tsx", "**/*.mts"],
+-  "exclude": ["node_modules"]
++  "exclude": ["node_modules", "supabase/functions"]
+ }
