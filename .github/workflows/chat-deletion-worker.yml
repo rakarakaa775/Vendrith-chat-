@@ -16,6 +16,9 @@ jobs:
   process:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
     steps:
       - name: Validate worker configuration
         env:
@@ -39,3 +42,18 @@ jobs:
             --header "x-worker-secret: $CHAT_DELETION_WORKER_SECRET" \
             --header 'content-type: application/json' \
             --data '{"batch_size":10}'
+      - name: Open an issue when the worker fails
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title='Chat account deletion worker is failing'
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            echo "Issue #$existing is already open; not creating another."
+            exit 0
+          fi
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" \
+            --body "A scheduled or manual run failed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+
+          Common cause: CHAT_DELETION_WORKER_SECRET in GitHub Actions does not match the Supabase Edge Function secret (HTTP 401), or the Non-Production project is paused. Close this issue after fixing; a new one opens on the next failure."
