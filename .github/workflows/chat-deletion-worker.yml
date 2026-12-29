@@ -18,18 +18,29 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      issues: write
+    outputs:
+      failure_reason: ${{ steps.validate.outputs.failure_reason }}
     steps:
       - name: Validate worker configuration
+        id: validate
         env:
           SUPABASE_URL: https://npvlokuszipgwrdipeoi.supabase.co
           CHAT_DELETION_WORKER_SECRET: ${{ secrets.CHAT_DELETION_WORKER_SECRET }}
         run: |
-          test -n "$SUPABASE_URL" || { echo 'Missing Non-Production Supabase URL'; exit 1; }
-          test -n "$CHAT_DELETION_WORKER_SECRET" || { echo 'Missing CHAT_DELETION_WORKER_SECRET secret'; exit 1; }
+          if [ -z "$SUPABASE_URL" ]; then
+            echo 'failure_reason=SUPABASE_URL is missing.' >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          if [ -z "$CHAT_DELETION_WORKER_SECRET" ]; then
+            echo 'failure_reason=The CHAT_DELETION_WORKER_SECRET GitHub Actions secret is missing.' >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
           case "$SUPABASE_URL" in
             https://npvlokuszipgwrdipeoi.supabase.co) ;;
-            *) echo 'Refusing non-Non-Production Supabase URL'; exit 1 ;;
+            *)
+              echo 'failure_reason=SUPABASE_URL does not match the approved Non-Production endpoint.' >> "$GITHUB_OUTPUT"
+              exit 1
+              ;;
           esac
       - name: Process queued deletions
         env:
@@ -42,10 +53,20 @@ jobs:
             --header "x-worker-secret: $CHAT_DELETION_WORKER_SECRET" \
             --header 'content-type: application/json' \
             --data '{"batch_size":10}'
+
+  notify:
+    needs: process
+    if: ${{ always() && needs.process.result != 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      issues: write
+    steps:
       - name: Open an issue when the worker fails
-        if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
+          FAILURE_REASON: ${{ needs.process.outputs.failure_reason }}
         run: |
           title='Chat account deletion worker is failing'
           existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
@@ -53,7 +74,19 @@ jobs:
             echo "Issue #$existing is already open; not creating another."
             exit 0
           fi
-          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" \
-            --body "A scheduled or manual run failed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
 
-          Common cause: CHAT_DELETION_WORKER_SECRET in GitHub Actions does not match the Supabase Edge Function secret (HTTP 401), or the Non-Production project is paused. Close this issue after fixing; a new one opens on the next failure."
+          if [ -z "$FAILURE_REASON" ]; then
+            FAILURE_REASON='The worker job failed, was cancelled, or timed out before a configuration diagnostic was recorded. Review the run logs; no specific cause is assumed.'
+          fi
+
+          body=$(cat <<EOF
+          A scheduled or manual run did not complete successfully:
+          $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+
+          Diagnostic: $FAILURE_REASON
+
+          Review the workflow logs and resolve the reported condition. Close this issue after fixing; a new one opens on the next failure.
+          EOF
+          )
+
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
